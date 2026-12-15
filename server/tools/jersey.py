@@ -26,7 +26,7 @@
 """
 
 import re
-from typing import Optional
+from typing import Optional, Literal
 
 from core.connection import get_connection
 from core.models import ToolResult
@@ -584,15 +584,10 @@ def _row_summary(row: dict, panels: list[dict], center_for: Optional[dict] = Non
     }
 
 
-def scan_jersey_rows() -> ToolResult:
+def scan_jersey_rows(shorts_templates_only: bool = False) -> ToolResult:
     """扫描当前页面的所有球衣/短裤印刷行，返回行号、kind（jersey|shorts）、姓名、号码、
     队名、可选 garment_size/marker，以及居中偏移。
-
-    Shorts template (usable): TWO flat print panels of similar size + ONE number
-    (REF_* name or plain digit text like "9"). Optional XL/L/M and SUNDAG or ER/EM
-    labels help match templates to roster sizes — they are NOT required.
-    Worn mockups are excluded. Row 1 = topmost on the page.
-    """
+    shorts_templates_only=True 时仅返回可用短裤模板行。"""
     conn = get_connection()
     if not conn.status.connected:
         return ToolResult.fail("CorelDRAW 未连接")
@@ -621,14 +616,24 @@ def scan_jersey_rows() -> ToolResult:
         }
 
     result = conn.safe_call(_scan)
-    if result["success"]:
-        data = result["result"]
+    if not result["success"]:
+        return ToolResult.fail(result.get("error", "扫描球衣失败"))
+
+    data = result["result"]
+    if shorts_templates_only:
+        usable = [r for r in data.get("rows", []) if r.get("usable_shorts")]
+        if not usable:
+            return ToolResult.fail(_NO_USABLE_SHORTS_MSG)
         return ToolResult.ok(
-            f"扫描到 {data['total']} 行（джерси {data['jersey_rows']} / "
-            f"шорт {data['shorts_rows']}，usable shorts {data['usable_shorts_rows']}）",
-            **data,
+            f"{len(usable)} usable shorts template(s)",
+            total=len(usable),
+            templates=usable,
         )
-    return ToolResult.fail(result.get("error", "扫描球衣失败"))
+    return ToolResult.ok(
+        f"扫描到 {data['total']} 行（джерси {data['jersey_rows']} / "
+        f"шорт {data['shorts_rows']}，usable shorts {data['usable_shorts_rows']}）",
+        **data,
+    )
 
 
 def list_usable_shorts_templates() -> ToolResult:
@@ -1491,3 +1496,32 @@ def compact_jersey_rows() -> ToolResult:
             f"(нийт {round(total_shift, 1)}mm)", **data,
         )
     return ToolResult.fail(result.get("error", "мөр шахахад алдаа гарлаа"))
+
+
+def manage_jersey_row(
+    action: Literal["duplicate", "resize", "delete", "recenter", "compact"],
+    row: int = 0,
+    count: int = 1,
+    width_cm: float = 0,
+    length_cm: float = 0,
+    rows: Optional[list] = None,
+) -> ToolResult:
+    """统一管理球衣/短裤行: duplicate(复制), resize(改尺寸cm), delete(删除), recenter(重新居中), compact(紧凑排版)。"""
+    act = action.lower()
+    if act == "duplicate":
+        if row < 1:
+            return ToolResult.fail("duplicate 操作需要提供 >= 1 的 row")
+        return duplicate_jersey_rows(source_row=row, count=count)
+    if act == "resize":
+        if row < 1 or width_cm <= 0 or length_cm <= 0:
+            return ToolResult.fail("resize 操作需要提供 row >= 1, width_cm > 0, length_cm > 0")
+        return resize_jersey_row(row=row, width_cm=width_cm, length_cm=length_cm)
+    if act == "delete":
+        if row < 1:
+            return ToolResult.fail("delete 操作需要提供 >= 1 的 row")
+        return delete_jersey_row(row=row)
+    if act == "recenter":
+        return recenter_jersey_texts(rows=rows)
+    if act == "compact":
+        return compact_jersey_rows()
+    return ToolResult.fail(f"不支持的行操作: {action}")

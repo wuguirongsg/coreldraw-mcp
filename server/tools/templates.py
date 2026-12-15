@@ -2,6 +2,7 @@
 
 import json
 import os
+from typing import Literal
 
 from core.models import ToolResult
 
@@ -110,3 +111,25 @@ def get_size_variant(template_name: str, room_number: str) -> ToolResult:
         char_count=char_count,
         variant_matched=False,
     )
+
+
+def query_templates(
+    action: Literal["list", "info", "size_variant"] = "list",
+    template_name: str = "",
+    filter_material: str = "",
+    filter_keyword: str = "",
+    room_number: str = "",
+) -> ToolResult:
+    """统一查询模板库: list(列举), info(模板详情), size_variant(按房间号查尺寸变体)。"""
+    act = action.lower()
+    if act == "list":
+        return list_templates(filter_material=filter_material, filter_keyword=filter_keyword)
+    if act == "info":
+        if not template_name:
+            return ToolResult.fail("info 操作需要提供 template_name")
+        return get_template_info(template_name=template_name)
+    if act == "size_variant":
+        if not template_name or not room_number:
+            return ToolResult.fail("size_variant 操作需要提供 template_name 和 room_number")
+        return get_size_variant(template_name=template_name, room_number=room_number)
+    return ToolResult.fail(f"不支持的模板查询操作: {action}")

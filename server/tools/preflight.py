@@ -1,5 +1,7 @@
 """印前质检工具 — 尺寸校验、文字溢出、缺失字体、色彩报告"""
 
+from typing import Optional, Literal
+
 from core.connection import get_connection
 from core.models import ToolResult
 
@@ -286,3 +288,44 @@ def get_color_report() -> ToolResult:
         return ToolResult.ok(f"色彩报告: {r['total_shapes']}个形状, CMYK={len(r['cmyk_colors'])}, "
                              f"RGB={len(r['rgb_colors'])}, Pantone={len(r['pantone_colors'])}", **r)
     return ToolResult.fail(result.get("error", "获取色彩报告失败"))
+
+
+def preflight_check(
+    checks: Optional[list[Literal["dimensions", "text_overflow", "fonts", "colors", "rgb"]]] = None,
+    expected_width: float = 0,
+    expected_height: float = 0,
+    tolerance: float = 0.5,
+) -> ToolResult:
+    """统一印前质检: 可按需组合 dimensions / text_overflow / fonts / colors / rgb 检查。"""
+    selected = checks or ["text_overflow", "fonts", "colors"]
+    results = {}
+    all_passed = True
+    for chk in selected:
+        c = chk.lower()
+        if c == "dimensions":
+            if expected_width <= 0 or expected_height <= 0:
+                return ToolResult.fail("dimensions 检查需要提供 > 0 的 expected_width 和 expected_height")
+            res = check_dimensions(expected_width=expected_width, expected_height=expected_height, tolerance=tolerance)
+        elif c == "text_overflow":
+            res = check_text_overflow_all()
+        elif c == "fonts":
+            res = check_missing_fonts()
+        elif c == "colors":
+            res = get_color_report()
+        elif c == "rgb":
+            res = check_rgb_colors()
+        else:
+            return ToolResult.fail(f"不支持的检查项: {chk}")
+
+        if not res.success:
+            return res
+        results[c] = res.data
+        if res.data.get("passed") is False:
+            all_passed = False
+
+    return ToolResult.ok(
+        f"印前检查完成 ({', '.join(selected)}): {'全部通过' if all_passed else '发现问题'}",
+        passed=all_passed,
+        checks=selected,
+        results=results,
+    )

@@ -1,6 +1,6 @@
 """文字处理工具 — 替换文字内容、样式设置、溢出检查、创建文本框"""
 
-from typing import Optional
+from typing import Optional, Literal
 
 from core.connection import get_connection
 from core.models import ToolResult
@@ -161,8 +161,18 @@ def _apply_default_text_style(shape, frame_height: float) -> None:
         pass
 
 
-def set_text_content(shape_id: str, content: str) -> ToolResult:
-    """替换文字形状的文本内容。shape_id 为形状名称或 ID。"""
+def set_text_content(
+    shape_id: str,
+    content: Optional[str] = None,
+    old_text: Optional[str] = None,
+    new_text: Optional[str] = None,
+) -> ToolResult:
+    """替换文字形状内容。传 content 为整段替换；传 old_text + new_text 为局部替换（保留格式）。"""
+    if old_text is not None and new_text is not None:
+        return replace_text(shape_id=shape_id, old_text=old_text, new_text=new_text)
+    if content is None:
+        return ToolResult.fail("请提供 content（整段替换）或 old_text + new_text（局部替换）")
+
     conn = get_connection()
     if not conn.status.connected:
         return ToolResult.fail("CorelDRAW 未连接")
@@ -218,6 +228,7 @@ def set_text_style(
     alignment: str = "",
     line_spacing: Optional[float] = None,
     char_spacing: Optional[float] = None,
+    fit_to_frame: Optional[bool] = None,
 ) -> ToolResult:
     """设置文字形状的样式：字体、字号、粗体、斜体、下划线、对齐、行距、字间距。
     bold/italic/underline 留空(None)则不改动该项，显式传 True 或 False 可开启或关闭
@@ -263,6 +274,11 @@ def set_text_style(
             changes["line_spacing"] = line_spacing
         if char_spacing is not None and _set_text_spacing(text, "CharSpacing", char_spacing):
             changes["char_spacing"] = char_spacing
+        if fit_to_frame is not None:
+            if text.Type != _CDR_PARAGRAPH_TEXT:
+                raise ValueError(f"只能对段落文字使用 fit_to_frame，当前类型: {text.Type}")
+            text.FitTextToFrame = fit_to_frame
+            changes["fit_to_frame"] = fit_to_frame
         if not changes:
             raise ValueError("未指定任何样式变更，或指定的样式在当前 CorelDRAW 版本不受支持")
         return {"shape_id": shape_id, "changes": changes}
@@ -455,3 +471,24 @@ def create_text_frame(x: float, y: float, width: float, height: float, text: str
     if result["success"]:
         return ToolResult.ok(f"文本框创建成功: {width}×{height}", **result["result"])
     return ToolResult.fail(result.get("error", "创建文本框失败"))
+
+
+def create_text(
+    x: float,
+    y: float,
+    text: str,
+    text_type: Literal["artistic", "paragraph"] = "artistic",
+    width: float = 0,
+    height: float = 0,
+    font: str = "",
+    size: float = 12,
+) -> ToolResult:
+    """统一创建文字: artistic(美术字) 或 paragraph(段落文本框，需提供 width 和 height)。"""
+    tt = text_type.lower()
+    if tt == "artistic":
+        return create_artistic_text(x=x, y=y, text=text, font=font, size=size)
+    if tt == "paragraph":
+        if width <= 0 or height <= 0:
+            return ToolResult.fail("paragraph 模式需要提供 > 0 的 width 和 height")
+        return create_text_frame(x=x, y=y, width=width, height=height, text=text)
+    return ToolResult.fail(f"不支持的文字类型: {text_type}")

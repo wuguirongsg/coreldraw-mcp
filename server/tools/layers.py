@@ -1,5 +1,7 @@
 """图层管理工具 — 创建/锁/显隐图层，形状图层分配"""
 
+from typing import Optional, Literal
+
 from core.connection import get_connection
 from core.models import ToolResult
 
@@ -173,3 +175,54 @@ def lock_layer(layer_name: str) -> ToolResult:
     if result["success"]:
         return ToolResult.ok(f"图层已锁定: {layer_name}", **result["result"])
     return ToolResult.fail(result.get("error", "锁定图层失败"))
+
+
+def manage_layer(
+    action: Literal["create", "list", "assign", "set_state"],
+    layer_name: str = "",
+    color: str = "",
+    shape_id: str = "",
+    visible: Optional[bool] = None,
+    locked: Optional[bool] = None,
+) -> ToolResult:
+    """统一图层管理: create(创建), list(列举), assign(分配形状), set_state(显隐/锁定或解锁)。"""
+    act = action.lower()
+    if act == "list":
+        return get_layers()
+    if act == "create":
+        if not layer_name:
+            return ToolResult.fail("create 操作需要提供 layer_name")
+        return create_layer(name=layer_name, color=color)
+    if act == "assign":
+        if not shape_id or not layer_name:
+            return ToolResult.fail("assign 操作需要提供 shape_id 和 layer_name")
+        return assign_to_layer(shape_id=shape_id, layer_name=layer_name)
+    if act == "set_state":
+        if not layer_name:
+            return ToolResult.fail("set_state 操作需要提供 layer_name")
+        if visible is None and locked is None:
+            return ToolResult.fail("set_state 操作至少需要提供 visible 或 locked")
+        conn = get_connection()
+        if not conn.status.connected:
+            return ToolResult.fail("CorelDRAW 未连接")
+
+        def _set_state():
+            page = conn.app.ActiveDocument.ActivePage
+            try:
+                layer = page.Layers(layer_name)
+            except Exception:
+                raise ValueError(f"未找到图层: {layer_name}")
+            state = {"layer": layer_name}
+            if visible is not None:
+                layer.Visible = visible
+                state["visible"] = visible
+            if locked is not None:
+                layer.Editable = not locked
+                state["locked"] = locked
+            return state
+
+        result = conn.safe_call(_set_state)
+        if result["success"]:
+            return ToolResult.ok(f"图层 {layer_name} 状态已更新", **result["result"])
+        return ToolResult.fail(result.get("error", "更新图层状态失败"))
+    return ToolResult.fail(f"不支持的图层操作: {action}")
