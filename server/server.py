@@ -26,7 +26,7 @@ def setup_logging():
         format="<green>{time:YYYY-MM-DD HH:mm:ss}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan> - <level>{message}</level>",
     )
     logger.add(
-        "logs/server.log",
+        str(Path(__file__).resolve().parent.parent / "logs" / "server.log"),
         rotation="10 MB",
         retention="7 days",
         level="DEBUG",
@@ -77,6 +77,7 @@ def register_tools():
     mcp.add_tool(shapes.flip_shape)
 
     mcp.add_tool(text.set_text_content)
+    mcp.add_tool(text.replace_text)
     mcp.add_tool(text.get_text_content)
     mcp.add_tool(text.set_text_style)
     mcp.add_tool(text.fit_text_to_frame)

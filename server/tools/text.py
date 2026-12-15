@@ -5,14 +5,24 @@ from typing import Optional
 from core.connection import get_connection
 from core.models import ToolResult
 
-_CDR_TEXT_SHAPE = 3
+_CDR_TEXT_SHAPE = 6
 _CDR_PARAGRAPH_TEXT = 1
 _CDR_MILLIMETER = 3
 _ALIGNMENT_MAP = {"left": 0, "center": 3, "right": 1, "none": 0}
 
 
+def _iter_shapes(col):
+    for s in col:
+        yield s
+        try:
+            if s.Type == 7:  # cdrGroupShape
+                yield from _iter_shapes(s.Shapes)
+        except Exception:
+            pass
+
+
 def _find_text_shape(shape_id: str):
-    """查找文字形状，确保是文字类型"""
+    """查找文字形状，确保是文字类型（支持群组内递归查找）"""
     conn = get_connection()
     doc = conn.app.ActiveDocument
     if doc is None:
@@ -23,14 +33,15 @@ def _find_text_shape(shape_id: str):
         try:
             shape = shapes(shape_id)
         except Exception:
-            for s in shapes:
+            shape = None
+            for s in _iter_shapes(shapes):
                 try:
                     if str(s.StaticID) == target or s.Name == target:
                         shape = s
                         break
                 except Exception:
                     continue
-            else:
+            if shape is None:
                 return None
         try:
             if shape.Type == _CDR_TEXT_SHAPE:
@@ -63,6 +74,7 @@ def _get_text_content(text) -> str:
 
 
 def _set_text_content(text, content: str) -> None:
+    content = content.replace("\r\n", "\r").replace("\n", "\r")
     for setter in (
         lambda: setattr(text, "Contents", content),
         lambda: text.SetContents(2, content),
@@ -168,6 +180,32 @@ def set_text_content(shape_id: str, content: str) -> ToolResult:
     if result["success"]:
         return ToolResult.ok(f"文字已替换: '{result['result']['old_content']}' → '{content}'", **result["result"])
     return ToolResult.fail(result.get("error", "替换文字失败"))
+
+
+def replace_text(shape_id: str, old_text: str, new_text: str) -> ToolResult:
+    """在文字形状内局部替换文本，保留原有加粗、字号和段落间距。"""
+    conn = get_connection()
+    if not conn.status.connected:
+        return ToolResult.fail("CorelDRAW 未连接")
+
+    def _replace():
+        shape = _find_text_shape(shape_id)
+        if shape is None:
+            raise ValueError(f"未找到文字形状: {shape_id}")
+        old_n = old_text.replace("\r\n", "\r").replace("\n", "\r")
+        new_n = new_text.replace("\r\n", "\r").replace("\n", "\r")
+        story = shape.Text.Story
+        full = story.Text
+        idx = full.find(old_n)
+        if idx == -1:
+            return {"shape_id": shape_id, "replaced": False, "old_text": old_n, "new_text": new_n}
+        story.Range(idx, idx + len(old_n)).Text = new_n
+        return {"shape_id": shape_id, "replaced": True, "old_text": old_n, "new_text": new_n}
+
+    result = conn.safe_call(_replace)
+    if result["success"]:
+        return ToolResult.ok(f"局部替换完成: '{old_text}' → '{new_text}'", **result["result"])
+    return ToolResult.fail(result.get("error", "局部替换失败"))
 
 
 def set_text_style(

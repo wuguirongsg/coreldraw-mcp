@@ -148,6 +148,17 @@ def create_line(x1: float, y1: float, x2: float, y2: float) -> ToolResult:
     return ToolResult.fail(result.get("error", "创建直线失败"))
 
 
+def _import_to_active_layer(conn, doc, path: str) -> None:
+    """Import a file onto the active page's active layer using CorelDRAW COM options."""
+    layer = doc.ActivePage.ActiveLayer
+    try:
+        opts = conn.app.CreateStructImportOptions()
+        imp = layer.ImportEx(path, 0, opts)
+        imp.Finish()
+    except Exception:
+        layer.Import(path, 0)
+
+
 def import_svg(path: str, x: float = 0, y: float = 0) -> ToolResult:
     """导入 SVG 文件到当前文档。返回导入的形状信息。"""
     conn = get_connection()
@@ -159,7 +170,7 @@ def import_svg(path: str, x: float = 0, y: float = 0) -> ToolResult:
         if not os.path.isfile(path):
             raise FileNotFoundError(f"SVG 文件不存在: {path}")
         doc = conn.app.ActiveDocument
-        doc.Import(path)
+        _import_to_active_layer(conn, doc, path)
         if x != 0 or y != 0:
             try:
                 shapes = doc.ActivePage.Shapes
@@ -188,11 +199,11 @@ def import_image(path: str, x: float = 0, y: float = 0, width: float = 0, height
         if not os.path.isfile(path):
             raise FileNotFoundError(f"图片文件不存在: {path}")
         doc = conn.app.ActiveDocument
-        doc.Import(path)
+        _import_to_active_layer(conn, doc, path)
         try:
-            shapes = doc.ActivePage.Shapes
-            if shapes.Count > 0:
-                last_shape = shapes.Last
+            sel = doc.SelectionRange
+            last_shape = sel.FirstShape if sel.Count > 0 else doc.ActivePage.Shapes.First
+            if last_shape is not None:
                 if x != 0 or y != 0:
                     last_shape.SetPosition(x, y)
                 if width > 0 and height > 0:

@@ -231,12 +231,21 @@ def list_all_text_shapes(page_index: int = 0, content_preview_len: int = 40) -> 
         else:
             page = _get_page(doc, page_index)
 
+        def _iter_shapes(col):
+            for s in col:
+                yield s
+                try:
+                    if s.Type == 7:  # cdrGroupShape
+                        yield from _iter_shapes(s.Shapes)
+                except Exception:
+                    pass
+
         items = []
-        for s in page.Shapes:
-            # 判断是否文字形状：Type==3 快速路径，失败则 duck-typing
+        for s in _iter_shapes(page.Shapes):
+            # 判断是否文字形状：Type==6 (cdrTextShape) 快速路径，失败则 duck-typing
             is_text = False
             try:
-                is_text = s.Type == 3
+                is_text = s.Type == 6
             except Exception:
                 pass
             if not is_text:
@@ -270,7 +279,7 @@ def list_all_text_shapes(page_index: int = 0, content_preview_len: int = 40) -> 
             # 区分美术字 / 段落文字 / 已转曲
             try:
                 t = s.Text
-                story = t.Story
+                story = t.Story.Text
                 item["writable"] = True
                 item["content_preview"] = (story[:content_preview_len] + "…"
                                            if len(story) > content_preview_len else story)
