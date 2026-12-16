@@ -314,5 +314,3 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Note: the COM API is Windows-only, so en
 ## License
 
 Apache 2.0 © 2026 深圳市玄熵智能科技有限责任公司 (Xuanshang Intelligent Technology Co., Ltd., Shenzhen)
-#   c o r e l d r a w - m c p  
- 
