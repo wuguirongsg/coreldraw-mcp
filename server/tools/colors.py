@@ -1,5 +1,7 @@
 """颜色与填充工具 — CMYK/RGB/Pantone 填充、描边、颜色检查"""
 
+from typing import Optional, Literal
+
 from core.connection import get_connection
 from core.models import ToolResult
 
@@ -43,7 +45,7 @@ def set_fill_cmyk(c: float, m: float, y: float, k: float, shape_id: str = "") ->
                 raise ValueError(f"未找到形状: {shape_id}")
             shape.Fill.UniformColor.CMYKAssign(c, m, y, k)
         else:
-            sel = conn.app.ActiveDocument.Selection
+            sel = conn.app.ActiveDocument.Selection()
             if not sel or sel.Shapes.Count == 0:
                 raise RuntimeError("没有选中的形状，请指定 shape_id 或先选中形状")
             for s in sel.Shapes:
@@ -72,7 +74,7 @@ def set_fill_rgb(r: int, g: int, b: int, shape_id: str = "") -> ToolResult:
                 raise ValueError(f"未找到形状: {shape_id}")
             shape.Fill.UniformColor.RGBAssign(r, g, b)
         else:
-            sel = conn.app.ActiveDocument.Selection
+            sel = conn.app.ActiveDocument.Selection()
             if not sel or sel.Shapes.Count == 0:
                 raise RuntimeError("没有选中的形状")
             for s in sel.Shapes:
@@ -119,31 +121,101 @@ def set_fill_pantone(shape_id: str, pantone_code: str) -> ToolResult:
     return ToolResult.fail(result.get("error", "设置 Pantone 填充失败"))
 
 
-def set_outline(shape_id: str, width: float, color: str = "", color_mode: str = "CMYK") -> ToolResult:
-    """设置形状的描边宽度和颜色。color 格式: CMYK 如 '0,100,100,0'，RGB 如 '255,0,0'。"""
+def set_outline(
+    shape_id: str = "",
+    width: Optional[float] = None,
+    color: str = "",
+    color_mode: str = "CMYK",
+    remove: bool = False,
+) -> ToolResult:
+    """设置或移除形状描边。remove=True 或 width=0 时移除描边；shape_id 为空时作用于选中形状。"""
+    if remove or width == 0:
+        return set_no_outline(shape_id=shape_id)
+    if width is None:
+        return ToolResult.fail("请提供描边宽度 width，或设置 remove=True")
+
     conn = get_connection()
     if not conn.status.connected:
         return ToolResult.fail("CorelDRAW 未连接")
 
-    def _outline():
-        shape = _find_shape(shape_id)
-        if shape is None:
-            raise ValueError(f"未找到形状: {shape_id}")
-        shape.Outline.Width = width
+    def _apply(s):
+        s.Outline.Width = width
         if color:
             parts = [float(x.strip()) for x in color.split(",")]
             if color_mode.upper() == "CMYK" or len(parts) == 4:
                 c, m, y, k = parts
-                shape.Outline.Color.CMYKAssign(c, m, y, k)
+                s.Outline.Color.CMYKAssign(c, m, y, k)
             elif color_mode.upper() == "RGB" or len(parts) == 3:
                 r, g, b = [int(x) for x in parts]
-                shape.Outline.Color.RGBAssign(r, g, b)
-        return {"shape_id": shape_id, "width": width, "color": color, "color_mode": color_mode}
+                s.Outline.Color.RGBAssign(r, g, b)
+
+    def _outline():
+        if shape_id:
+            shape = _find_shape(shape_id)
+            if shape is None:
+                raise ValueError(f"未找到形状: {shape_id}")
+            _apply(shape)
+        else:
+            sel = conn.app.ActiveDocument.Selection()
+            if not sel or sel.Shapes.Count == 0:
+                raise RuntimeError("没有选中的形状，请指定 shape_id 或先选中形状")
+            for s in sel.Shapes:
+                _apply(s)
+        return {"shape_id": shape_id or "selection", "width": width, "color": color, "color_mode": color_mode}
 
     result = conn.safe_call(_outline)
     if result["success"]:
         return ToolResult.ok(f"描边: {width}mm, color={color or '保持原色'}", **result["result"])
     return ToolResult.fail(result.get("error", "设置描边失败"))
+
+
+def set_fill(
+    shape_id: str = "",
+    mode: Literal["cmyk", "rgb", "pantone", "none"] = "cmyk",
+    values: Optional[list[float]] = None,
+    pantone_code: str = "",
+) -> ToolResult:
+    """统一设置或移除形状填充色（CMYK/RGB/Pantone/无填充）。shape_id 为空时作用于选中形状。"""
+    m = mode.lower()
+    if m == "none":
+        return set_no_fill(shape_id=shape_id)
+    if m == "cmyk":
+        if not values or len(values) != 4:
+            return ToolResult.fail("CMYK 模式需要 4 个值: values=[c, m, y, k]")
+        return set_fill_cmyk(values[0], values[1], values[2], values[3], shape_id=shape_id)
+    if m == "rgb":
+        if not values or len(values) != 3:
+            return ToolResult.fail("RGB 模式需要 3 个值: values=[r, g, b]")
+        return set_fill_rgb(int(values[0]), int(values[1]), int(values[2]), shape_id=shape_id)
+    if m == "pantone":
+        if not pantone_code:
+            return ToolResult.fail("Pantone 模式需要提供 pantone_code")
+        if shape_id:
+            return set_fill_pantone(shape_id=shape_id, pantone_code=pantone_code)
+        conn = get_connection()
+        if not conn.status.connected:
+            return ToolResult.fail("CorelDRAW 未连接")
+
+        def _pantone_sel():
+            sel = conn.app.ActiveDocument.Selection()
+            if not sel or sel.Shapes.Count == 0:
+                raise RuntimeError("没有选中的形状，请指定 shape_id 或先选中形状")
+            for s in sel.Shapes:
+                try:
+                    c_obj = conn.app.CreateRGBColor(0, 0, 0)
+                    c_obj.FindPantone(pantone_code)
+                    s.Fill.ApplyUniformFill(c_obj)
+                except Exception:
+                    c_obj = conn.app.CreateCMYKColor(0, 0, 0, 0)
+                    c_obj.FindPantone(pantone_code)
+                    s.Fill.ApplyUniformFill(c_obj)
+            return {"shape_id": "selection", "pantone": pantone_code}
+
+        result = conn.safe_call(_pantone_sel)
+        if result["success"]:
+            return ToolResult.ok(f"Pantone 填充: {pantone_code}", **result["result"])
+        return ToolResult.fail(result.get("error", "设置 Pantone 填充失败"))
+    return ToolResult.fail(f"不支持的填充模式: {mode}")
 
 
 def set_no_fill(shape_id: str = "") -> ToolResult:
@@ -159,7 +231,7 @@ def set_no_fill(shape_id: str = "") -> ToolResult:
                 raise ValueError(f"未找到形状: {shape_id}")
             shape.Fill.ApplyNoFill()
         else:
-            sel = conn.app.ActiveDocument.Selection
+            sel = conn.app.ActiveDocument.Selection()
             if not sel or sel.Shapes.Count == 0:
                 raise RuntimeError("没有选中的形状")
             for s in sel.Shapes:
@@ -188,7 +260,7 @@ def set_no_outline(shape_id: str = "") -> ToolResult:
                 raise ValueError(f"未找到形状: {shape_id}")
             shape.Outline.SetNoOutline()
         else:
-            sel = conn.app.ActiveDocument.Selection
+            sel = conn.app.ActiveDocument.Selection()
             if not sel or sel.Shapes.Count == 0:
                 raise RuntimeError("没有选中的形状")
             for s in sel.Shapes:

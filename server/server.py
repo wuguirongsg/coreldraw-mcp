@@ -26,7 +26,7 @@ def setup_logging():
         format="<green>{time:YYYY-MM-DD HH:mm:ss}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan> - <level>{message}</level>",
     )
     logger.add(
-        "logs/server.log",
+        str(Path(__file__).resolve().parent.parent / "logs" / "server.log"),
         rotation="10 MB",
         retention="7 days",
         level="DEBUG",
@@ -35,90 +35,81 @@ def setup_logging():
 
 
 def register_tools():
-    from tools import document, shapes, text, colors, layers, export, preflight, data_merge, templates, engineering
+    from tools import document, shapes, text, colors, layers, export, preflight, data_merge, templates, engineering, vision, jersey
 
+    # document (8)
     mcp.add_tool(document.open_template)
     mcp.add_tool(document.create_document)
     mcp.add_tool(document.save_document)
     mcp.add_tool(document.close_document)
-    mcp.add_tool(document.add_page)
-    mcp.add_tool(document.set_page_size)
+    mcp.add_tool(document.manage_page)
     mcp.add_tool(document.get_document_info)
     mcp.add_tool(document.list_all_text_shapes)
     mcp.add_tool(document.add_guideline)
-    mcp.add_tool(document.switch_page)
-    mcp.add_tool(document.delete_page)
 
+    # shapes (17)
     mcp.add_tool(shapes.create_rectangle)
     mcp.add_tool(shapes.create_ellipse)
     mcp.add_tool(shapes.create_line)
-    mcp.add_tool(shapes.import_svg)
-    mcp.add_tool(shapes.import_image)
-    mcp.add_tool(shapes.set_shape_size)
-    mcp.add_tool(shapes.set_shape_position)
+    mcp.add_tool(shapes.import_file)
+    mcp.add_tool(shapes.transform_shape)
     mcp.add_tool(shapes.boolean_operation)
     mcp.add_tool(shapes.convert_to_curves)
-    mcp.add_tool(shapes.group_shapes)
-    mcp.add_tool(shapes.find_shape_by_name)
+    mcp.add_tool(shapes.group_operation)
+    mcp.add_tool(shapes.find_shapes)
     mcp.add_tool(shapes.align_shapes)
     mcp.add_tool(shapes.distribute_shapes)
     mcp.add_tool(shapes.set_z_order)
     mcp.add_tool(shapes.delete_shape)
-    mcp.add_tool(shapes.rotate_shape)
-    mcp.add_tool(shapes.ungroup_shapes)
-    mcp.add_tool(shapes.scale_shape)
-    mcp.add_tool(shapes.select_shapes)
     mcp.add_tool(shapes.powerclip)
+    mcp.add_tool(shapes.rename_shape)
+    mcp.add_tool(shapes.duplicate_shapes)
+    mcp.add_tool(shapes.set_shape_locked)
 
+    # text (5)
     mcp.add_tool(text.set_text_content)
+    mcp.add_tool(text.get_text_content)
     mcp.add_tool(text.set_text_style)
-    mcp.add_tool(text.fit_text_to_frame)
     mcp.add_tool(text.check_text_overflow)
-    mcp.add_tool(text.convert_text_to_curves)
-    mcp.add_tool(text.create_text_frame)
+    mcp.add_tool(text.create_text)
 
-    mcp.add_tool(colors.set_fill_cmyk)
-    mcp.add_tool(colors.set_fill_rgb)
-    mcp.add_tool(colors.set_fill_pantone)
+    # colors (4)
+    mcp.add_tool(colors.set_fill)
     mcp.add_tool(colors.set_outline)
-    mcp.add_tool(colors.set_no_fill)
-    mcp.add_tool(colors.set_no_outline)
-    mcp.add_tool(colors.check_rgb_colors)
     mcp.add_tool(colors.set_fountain_fill)
     mcp.add_tool(colors.set_transparency)
 
-    mcp.add_tool(layers.create_layer)
-    mcp.add_tool(layers.get_layers)
-    mcp.add_tool(layers.assign_to_layer)
-    mcp.add_tool(layers.set_layer_visible)
-    mcp.add_tool(layers.lock_layer)
+    # layers (1)
+    mcp.add_tool(layers.manage_layer)
 
-    mcp.add_tool(export.export_pdf)
-    mcp.add_tool(export.export_dxf)
-    mcp.add_tool(export.export_ai)
-    mcp.add_tool(export.export_svg)
-    mcp.add_tool(export.export_png)
-    mcp.add_tool(export.export_jpeg)
-    mcp.add_tool(export.export_preview_png)
+    # export (2)
+    mcp.add_tool(export.export_file)
     mcp.add_tool(export.batch_export)
 
-    mcp.add_tool(preflight.check_dimensions)
-    mcp.add_tool(preflight.check_text_overflow_all)
-    mcp.add_tool(preflight.check_missing_fonts)
-    mcp.add_tool(preflight.get_color_report)
+    # preflight (1)
+    mcp.add_tool(preflight.preflight_check)
 
-    mcp.add_tool(templates.list_templates)
-    mcp.add_tool(templates.get_template_info)
-    mcp.add_tool(templates.get_size_variant)
+    # templates (1)
+    mcp.add_tool(templates.query_templates)
 
-    mcp.add_tool(engineering.populate_title_block)
-    mcp.add_tool(engineering.assemble_engineering_drawing)
+    # engineering (1)
+    mcp.add_tool(engineering.engineering_drawing)
 
+    # data_merge (3)
     mcp.add_tool(data_merge.read_excel_data)
-    mcp.add_tool(data_merge.merge_record)
-    mcp.add_tool(data_merge.batch_merge)
-    mcp.add_tool(data_merge.generate_barcode)
-    mcp.add_tool(data_merge.generate_qrcode)
+    mcp.add_tool(data_merge.merge_data)
+    mcp.add_tool(data_merge.generate_code)
+
+    # vision (1)
+    mcp.add_tool(vision.view_canvas)
+
+    # jersey (6)
+    mcp.add_tool(jersey.scan_jersey_rows)
+    mcp.add_tool(jersey.set_jersey_players)
+    mcp.add_tool(jersey.set_jersey_material)
+    mcp.add_tool(jersey.set_batch_mode)
+    mcp.add_tool(jersey.set_batch_header)
+    mcp.add_tool(jersey.manage_jersey_row)
 
 
 def main():

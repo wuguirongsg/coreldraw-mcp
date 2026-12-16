@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+from typing import Optional, Literal
 
 from core.connection import get_connection
 from core.models import ToolResult
@@ -249,3 +250,42 @@ def generate_qrcode(data: str, x: float, y: float, size: float) -> ToolResult:
     if result["success"]:
         return ToolResult.ok(f"QR Code 已生成: {data[:30]}...", **result["result"])
     return ToolResult.fail(result.get("error", "生成 QR Code 失败"))
+
+
+def generate_code(
+    code_type: Literal["qrcode", "code128", "ean13", "code39"],
+    data: str,
+    x: float,
+    y: float,
+    width: float,
+    height: float = 0,
+) -> ToolResult:
+    """统一生成 QR 码或一维条码并导入到 CorelDRAW。"""
+    ct = code_type.lower()
+    if ct == "qrcode":
+        return generate_qrcode(data=data, x=x, y=y, size=width)
+    if ct in ("code128", "ean13", "code39"):
+        if height <= 0:
+            return ToolResult.fail("一维条码需要提供 > 0 的 height")
+        return generate_barcode(barcode_type=ct, data=data, x=x, y=y, width=width, height=height)
+    return ToolResult.fail(f"不支持的编码类型: {code_type}")
+
+
+def merge_data(
+    template_path: str,
+    output: str,
+    data: Optional[dict] = None,
+    data_path: str = "",
+    naming_pattern: str = "{room}",
+) -> ToolResult:
+    """统一数据合并: 传 data 为单条合并(output 为文件路径)；传 data_path 为批量合并(output 为输出目录)。"""
+    if data_path:
+        return batch_merge(
+            template_path=template_path,
+            data_path=data_path,
+            output_dir=output,
+            naming_pattern=naming_pattern,
+        )
+    if data is not None:
+        return merge_record(template_path=template_path, data=data, output_path=output)
+    return ToolResult.fail("请提供 data（单条合并）或 data_path（批量合并）")

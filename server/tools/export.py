@@ -1,6 +1,7 @@
 """导出工具 — PDF/DXF/AI/SVG/PNG 导出，预览 PNG 及批量导出"""
 
 import os
+from typing import Literal
 
 from core.connection import get_connection
 from core.models import ToolResult
@@ -573,3 +574,46 @@ def batch_export(pages: str, format: str, output_dir: str) -> ToolResult:
         succeeded = sum(1 for x in r["results"] if x["status"] == "success")
         return ToolResult.ok(f"批量导出完成: {succeeded}/{r['total']} 成功", **r)
     return ToolResult.fail(result.get("error", "批量导出失败"))
+
+
+def export_file(
+    path: str,
+    format: Literal["pdf", "dxf", "ai", "svg", "png", "jpeg"] = "pdf",
+    dpi: int = 300,
+    width: int = 0,
+    background_transparent: bool = False,
+    preview: bool = False,
+    quality: int = 85,
+    color_profile: str = "ISO_Coated_v2",
+    bleed: float = 3.0,
+    crop_marks: bool = True,
+    multi_page: bool = False,
+    pdfx_version: str = "",
+    dxf_version: str = "R14",
+    layer_filter: str = "",
+    export_hidden: bool = False,
+) -> ToolResult:
+    """统一导出当前页面/文档为 pdf/dxf/ai/svg/png/jpeg。"""
+    fmt = format.lower()
+    if fmt == "pdf":
+        return export_pdf(
+            path=path,
+            color_profile=color_profile,
+            bleed=bleed,
+            crop_marks=crop_marks,
+            multi_page=multi_page,
+            pdfx_version=pdfx_version,
+        )
+    if fmt == "dxf":
+        return export_dxf(path=path, version=dxf_version, layer_filter=layer_filter, export_hidden=export_hidden)
+    if fmt == "ai":
+        return export_ai(path=path)
+    if fmt == "svg":
+        return export_svg(path=path)
+    if fmt == "png":
+        if preview:
+            return export_preview_png(path=path, width=width or 800)
+        return export_png(path=path, dpi=dpi, width=width, background_transparent=background_transparent)
+    if fmt == "jpeg":
+        return export_jpeg(path=path, quality=quality, dpi=dpi)
+    return ToolResult.fail(f"不支持的导出格式: {format}")

@@ -1,6 +1,7 @@
 """工程图工具 — 标题栏填充、工程图框架组装"""
 
 import os
+from typing import Optional
 
 from core.connection import get_connection
 from core.models import ToolResult
@@ -165,3 +166,35 @@ def assemble_engineering_drawing(
         r = result["result"]
         return ToolResult.ok(f"工程图已组装: {output_path}", **r)
     return ToolResult.fail(result.get("error", "工程图组装失败"))
+
+
+def engineering_drawing(
+    template_path: str,
+    output_path: str = "",
+    design_path: str = "",
+    title_block_fields: Optional[dict] = None,
+) -> ToolResult:
+    """统一工程图工具: 填充标题栏；若提供 design_path 则同时将设计文件嵌入框架模板。"""
+    fields = title_block_fields or {}
+    if design_path:
+        if not output_path:
+            return ToolResult.fail("嵌入设计文件时必须提供 output_path")
+        return assemble_engineering_drawing(
+            design_path=design_path,
+            frame_template_path=template_path,
+            output_path=output_path,
+            title_block_fields=fields,
+        )
+    return populate_title_block(
+        template_path=template_path,
+        project_name=fields.get("project_name", ""),
+        order_no=fields.get("order_no", ""),
+        part_no=fields.get("part_no", ""),
+        designer=fields.get("designer", ""),
+        material=fields.get("material", ""),
+        finish=fields.get("finish", ""),
+        scale=fields.get("scale", "1:1"),
+        sheet_no=fields.get("sheet_no", ""),
+        revision=fields.get("revision", "A"),
+        output_path=output_path,
+    )
