@@ -119,7 +119,7 @@ def main():
     if init_connection():
         logger.info("CorelDRAW 连接成功")
     else:
-        logger.warning("CorelDRAW 连接失败，服务器将启动但功能受限")
+        logger.info("CorelDRAW 未运行，服务器已启动（将在 CorelDRAW 打开后自动连接）")
 
     register_tools()
     logger.info("工具注册完成")
