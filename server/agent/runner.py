@@ -300,7 +300,7 @@ class SignageAgent:
                         })
 
                         image_b64 = None
-                        if tool_name == "export_preview_png" and result.get("success"):
+                        if (tool_name == "export_preview_png" or (tool_name == "export_file" and str(tool_input.get("format", "")).lower() == "png")) and result.get("success"):
                             png_path = tool_input.get("path", "") or result.get("data", {}).get("path", "")
                             if png_path:
                                 image_b64 = _read_image_base64(png_path)
@@ -387,7 +387,7 @@ class SignageAgent:
                     })
 
                     # 收集预览图
-                    if tool_name == "export_preview_png" and result.get("success"):
+                    if (tool_name == "export_preview_png" or (tool_name == "export_file" and str(tool_input.get("format", "")).lower() == "png")) and result.get("success"):
                         png_path = tool_input.get("path", "") or result.get("data", {}).get("path", "")
                         if png_path and os.path.isfile(png_path):
                             preview_images.append(png_path)
@@ -479,7 +479,7 @@ class SignageAgent:
 
                         image_b64 = None
                         png_path = ""
-                        if tool_name == "export_preview_png" and result.get("success"):
+                        if (tool_name == "export_preview_png" or (tool_name == "export_file" and str(tool_input.get("format", "")).lower() == "png")) and result.get("success"):
                             png_path = tool_input.get("path", "") or result.get("data", {}).get("path", "")
                             if png_path:
                                 image_b64 = _read_image_base64(png_path)
@@ -565,7 +565,7 @@ class SignageAgent:
                     messages.append({"role": "tool", "tool_call_id": tc.id,
                                      "content": json.dumps(result, ensure_ascii=False, default=str)})
 
-                    if tool_name == "export_preview_png" and result.get("success"):
+                    if (tool_name == "export_preview_png" or (tool_name == "export_file" and str(tool_input.get("format", "")).lower() == "png")) and result.get("success"):
                         png_path = tool_input.get("path", "") or result.get("data", {}).get("path", "")
                         if png_path and os.path.isfile(png_path):
                             preview_images.append(png_path)
