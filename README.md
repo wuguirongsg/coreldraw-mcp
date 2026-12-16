@@ -46,35 +46,34 @@ This project exposes CorelDRAW as an MCP (Model Context Protocol) tool server. A
 | Layer | Component | Description |
 |-------|-----------|-------------|
 | Agent | `server/agent/runner.py` | LLM tool-call loop; supports Claude / DeepSeek / Qwen |
-| MCP tools | `server/server.py` + `server/tools/` | 81 CorelDRAW tools, HTTP or stdio transport |
+| MCP tools | `server/server.py` + `server/tools/` | 50 consolidated CorelDRAW tools, HTTP or stdio transport |
 | CorelDRAW | `server/core/connection.py` | Drives local CorelDRAW via pywin32 COM API |
 
 **Tool modules**
 
 | Module | Tools | Functionality |
 |--------|-------|---------------|
-| `document` | 7 | Open template, create, save, close, page management |
-| `shapes` | 17 | Rectangle / ellipse / line drawing, SVG / image import, boolean ops, align/distribute/rotate/scale/group, **rename, duplicate (single/batch/multi-shape), lock, flip** |
-| `text` | 6 | Text replacement, **read full content**, style (font/size/bold/italic/**underline/line-spacing/char-spacing**), overflow detection, convert to curves |
-| `colors` | 8 | CMYK / RGB / Pantone fill & stroke, RGB compliance check |
-| `layers` | 5 | Create, query, assign, show/hide, lock layers |
-| `export` | 7 | PDF / DXF / AI / SVG / PNG export, visual preview, batch export |
-| `preflight` | 4 | Size check, text overflow, missing fonts, color report |
-| `data_merge` | 3 | Excel data read, barcode / QR code generation |
+| `document` | 8 | Open template, create, save, close, `manage_page` (add/switch/delete/resize), document info, list text shapes, guidelines |
+| `shapes` | 17 | Rectangle / ellipse / line drawing, `import_file` (SVG/image), `transform_shape` (size/position/rotate/scale/flip), boolean ops, `group_operation`, `find_shapes`, align/distribute/z-order, `duplicate_shapes` (single/batch/multi-shape), lock, rename, powerclip, `convert_to_curves` |
+| `text` | 5 | `create_text` (artistic/paragraph), `set_text_content` (full & partial replace), `get_text_content`, `set_text_style` (font/size/bold/italic/underline/spacing/`fit_to_frame`), `check_text_overflow` |
+| `colors` | 4 | `set_fill` (CMYK/RGB/Pantone/none), `set_outline` (set/remove), `set_fountain_fill`, `set_transparency` |
+| `layers` | 1 | `manage_layer` (create, list, assign shape, show/hide, lock/unlock) |
+| `export` | 2 | `export_file` (PDF / DXF / AI / SVG / PNG / JPEG / preview PNG), `batch_export` |
+| `preflight` | 1 | `preflight_check` (dimensions, text overflow, missing fonts, color report, RGB check) |
+| `templates` | 1 | `query_templates` (list, info, size variants) |
+| `engineering` | 1 | `engineering_drawing` (title block population & frame assembly) |
+| `data_merge` | 3 | `read_excel_data`, `merge_data` (single/batch), `generate_code` (QR / Code128 / EAN13 / Code39) |
 | `vision` | 1 | **`view_canvas`** — return a live screenshot of the canvas as an actual image the agent can see |
+| `jersey` | 6 | `scan_jersey_rows` (incl. shorts templates), `set_jersey_players`, `set_jersey_material`, `set_batch_mode`, `set_batch_header`, `manage_jersey_row` (duplicate/resize/delete/recenter/compact) |
 
 **Shape editing tools (rename / resize / duplicate / lock / flip)**
 
 | Tool | Purpose |
 |------|---------|
-| `set_shape_size` | Set a shape's exact width × height (mm) |
-| `set_shape_position` | Move a shape to an exact x, y |
+| `transform_shape` | Resize (`width`/`height`), move (`x`/`y`), rotate (`angle`), scale (`scale_x`/`scale_y`), or mirror (`flip`) a shape in one call |
 | `rename_shape` | Rename a shape (e.g. `box_1` → `room_301`) |
-| `duplicate_shape` | Copy one shape, offset by x/y, optional new name |
-| `duplicate_shape_batch` | Copy one shape N times in one call, with `{name}`/`{n}` name-pattern numbering — e.g. stamp out a row of boxes named `box_1`…`box_20` |
-| `duplicate_shapes` | Copy a whole set of shapes together, keeping their relative layout |
+| `duplicate_shapes` | Copy one or multiple shapes (with `count` and `{name}`/`{n}` `name_pattern` support) |
 | `set_shape_locked` | Lock/unlock a shape against accidental edits |
-| `flip_shape` | Mirror a shape horizontally or vertically |
 | `save_document` | Save (or Save As) the current document |
 
 These cover the "resize a box, name it, duplicate it N times, save" workflow end to end.
@@ -83,7 +82,7 @@ These cover the "resize a box, name it, duplicate it N times, save" workflow end
 
 Two different kinds of "seeing" are available:
 
-- **Structured (no vision needed)**: `select_shapes()`, `find_shape_by_name()`, and
+- **Structured (no vision needed)**: `find_shapes()` and
   `get_document_info()` return every shape's name, id, exact position/size, rotation,
   lock state and layer as plain data — an agent can inspect and reason about the whole
   canvas without ever looking at a picture.
