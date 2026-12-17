@@ -1,5 +1,7 @@
 """图形操作工具 — 创建/查找/修改形状，布尔运算，导入素材，对齐/分布/层级/旋转/缩放"""
 
+from typing import Optional, Literal
+
 from core.connection import get_connection
 from core.models import ToolResult
 
@@ -30,8 +32,18 @@ def _create_shape_range(shapes):
     return shape_range
 
 
+def _iter_shapes(col):
+    for s in col:
+        yield s
+        try:
+            if s.Type == 7:  # cdrGroupShape
+                yield from _iter_shapes(s.Shapes)
+        except Exception:
+            pass
+
+
 def _find_shape(shape_id: str):
-    """按名称或 StaticID 查找形状。返回 Shape 对象或 None。"""
+    """按名称或 StaticID 查找形状（支持群组内递归查找）。返回 Shape 对象或 None。"""
     conn = get_connection()
     doc = conn.app.ActiveDocument
     if not doc:
@@ -44,8 +56,8 @@ def _find_shape(shape_id: str):
             return shapes(shape_id)
         except Exception:
             pass
-        # 遍历匹配
-        for s in shapes:
+        # 遍历匹配（含群组内）
+        for s in _iter_shapes(shapes):
             if _shape_matches(s, shape_id):
                 return s
         return None
@@ -63,8 +75,25 @@ def _shape_info(shape) -> dict:
             "height": round(shape.SizeHeight, 2),
         }
         try:
+            info["x"] = round(shape.PositionX, 2)
+            info["y"] = round(shape.PositionY, 2)
+        except Exception:
+            pass
+        try:
             info["center_x"] = round(shape.CenterX, 2)
             info["center_y"] = round(shape.CenterY, 2)
+        except Exception:
+            pass
+        try:
+            info["rotation"] = round(shape.RotationAngle, 2)
+        except Exception:
+            pass
+        try:
+            info["locked"] = shape.Locked
+        except Exception:
+            pass
+        try:
+            info["layer"] = shape.Layer.Name
         except Exception:
             pass
         return info
@@ -131,6 +160,17 @@ def create_line(x1: float, y1: float, x2: float, y2: float) -> ToolResult:
     return ToolResult.fail(result.get("error", "创建直线失败"))
 
 
+def _import_to_active_layer(conn, doc, path: str) -> None:
+    """Import a file onto the active page's active layer using CorelDRAW COM options."""
+    layer = doc.ActivePage.ActiveLayer
+    try:
+        opts = conn.app.CreateStructImportOptions()
+        imp = layer.ImportEx(path, 0, opts)
+        imp.Finish()
+    except Exception:
+        layer.Import(path, 0)
+
+
 def import_svg(path: str, x: float = 0, y: float = 0) -> ToolResult:
     """导入 SVG 文件到当前文档。返回导入的形状信息。"""
     conn = get_connection()
@@ -142,7 +182,7 @@ def import_svg(path: str, x: float = 0, y: float = 0) -> ToolResult:
         if not os.path.isfile(path):
             raise FileNotFoundError(f"SVG 文件不存在: {path}")
         doc = conn.app.ActiveDocument
-        doc.Import(path)
+        _import_to_active_layer(conn, doc, path)
         if x != 0 or y != 0:
             try:
                 shapes = doc.ActivePage.Shapes
@@ -171,11 +211,11 @@ def import_image(path: str, x: float = 0, y: float = 0, width: float = 0, height
         if not os.path.isfile(path):
             raise FileNotFoundError(f"图片文件不存在: {path}")
         doc = conn.app.ActiveDocument
-        doc.Import(path)
+        _import_to_active_layer(conn, doc, path)
         try:
-            shapes = doc.ActivePage.Shapes
-            if shapes.Count > 0:
-                last_shape = shapes.Last
+            sel = doc.SelectionRange
+            last_shape = sel.FirstShape if sel.Count > 0 else doc.ActivePage.Shapes.First
+            if last_shape is not None:
                 if x != 0 or y != 0:
                     last_shape.SetPosition(x, y)
                 if width > 0 and height > 0:
@@ -812,3 +852,302 @@ def powerclip(content_shape_id: str, container_shape_id: str) -> ToolResult:
             **result["result"],
         )
     return ToolResult.fail(result.get("error", "PowerClip 操作失败"))
+
+
+# ========== P2 重命名/复制/翻转/锁定 ==========
+
+# cdrFlipDirection: cdrFlipHorizontal=0, cdrFlipVertical=1 (硬编码，来自 CorelDRAW 类型库)
+_FLIP_DIRECTIONS = {"horizontal": 0, "vertical": 1}
+
+
+def rename_shape(shape_id: str, new_name: str) -> ToolResult:
+    """重命名形状。shape_id 为当前名称或 StaticID，new_name 为新名称。"""
+    conn = get_connection()
+    if not conn.status.connected:
+        return ToolResult.fail("CorelDRAW 未连接")
+
+    def _rename():
+        shape = _find_shape(shape_id)
+        if shape is None:
+            raise ValueError(f"未找到形状: {shape_id}")
+        old_name = shape.Name or ""
+        shape.Name = new_name
+        return {"shape_id": _static_id(shape), "old_name": old_name, "new_name": new_name}
+
+    result = conn.safe_call(_rename)
+    if result["success"]:
+        r = result["result"]
+        return ToolResult.ok(f"形状已重命名: '{r['old_name']}' → '{r['new_name']}'", **r)
+    return ToolResult.fail(result.get("error", "重命名失败"))
+
+
+def duplicate_shape(shape_id: str, offset_x: float = 0, offset_y: float = 0, new_name: str = "") -> ToolResult:
+    """复制单个形状，副本相对原形状偏移 offset_x/offset_y（mm，默认 0 即原地重叠，
+    通常配合 set_shape_position 使用）。new_name 留空则自动生成 "<原名>_copy"。
+    返回新形状的完整信息（含 shape_id），原形状不受影响。"""
+    conn = get_connection()
+    if not conn.status.connected:
+        return ToolResult.fail("CorelDRAW 未连接")
+
+    def _duplicate():
+        shape = _find_shape(shape_id)
+        if shape is None:
+            raise ValueError(f"未找到形状: {shape_id}")
+        original_name = shape.Name or str(shape.StaticID)
+        new_shape = shape.Duplicate(offset_x, offset_y)
+        new_shape.Name = new_name if new_name else f"{original_name}_copy_{new_shape.StaticID}"
+        return {"source_shape_id": shape_id, "shape_id": _static_id(new_shape), **_shape_info(new_shape)}
+
+    result = conn.safe_call(_duplicate)
+    if result["success"]:
+        r = result["result"]
+        return ToolResult.ok(f"形状已复制: {shape_id} → {r['shape_id']}", **r)
+    return ToolResult.fail(result.get("error", "复制形状失败"))
+
+
+def duplicate_shape_batch(
+    shape_id: str,
+    count: int,
+    offset_x: float = 0,
+    offset_y: float = 0,
+    name_pattern: str = "",
+) -> ToolResult:
+    """批量复制同一个形状，一次生成多份副本（"each by each" 场景，如批量生产同款标牌坯）。
+    count 为副本数量（不含原始形状，必须 ≥1）。
+    第 i 份（i 从 1 开始）相对原形状偏移 (offset_x*i, offset_y*i)，用于自动排成一行/一列。
+    name_pattern 支持占位符 {name}（原名称）和 {n}（序号，从 1 开始），留空则用 "{name}_copy{n}"。
+    返回每份副本的 shape_id 及完整信息，可直接用于后续逐个 set_shape_size / set_text_content / rename_shape。"""
+    conn = get_connection()
+    if not conn.status.connected:
+        return ToolResult.fail("CorelDRAW 未连接")
+
+    if count < 1:
+        return ToolResult.fail("count 必须大于等于 1")
+
+    def _duplicate_batch():
+        shape = _find_shape(shape_id)
+        if shape is None:
+            raise ValueError(f"未找到形状: {shape_id}")
+        original_name = shape.Name or str(shape.StaticID)
+        pattern = name_pattern or "{name}_copy{n}"
+        created = []
+        for i in range(1, count + 1):
+            new_shape = shape.Duplicate(offset_x * i, offset_y * i)
+            new_shape.Name = pattern.replace("{name}", original_name).replace("{n}", str(i))
+            created.append({"shape_id": _static_id(new_shape), **_shape_info(new_shape)})
+        return {"source_shape_id": shape_id, "count": count, "created": created}
+
+    result = conn.safe_call(_duplicate_batch)
+    if result["success"]:
+        r = result["result"]
+        return ToolResult.ok(f"已批量复制 {r['count']} 份: {shape_id}", **r)
+    return ToolResult.fail(result.get("error", "批量复制失败"))
+
+
+def duplicate_shapes(
+    shape_ids: str,
+    count: int = 1,
+    offset_x: float = 0,
+    offset_y: float = 0,
+    name_pattern: str = "",
+) -> ToolResult:
+    """统一复制单个或多个形状。支持单个复制、批量复制(count>1)以及多形状整体复制。"""
+    ids = [s.strip() for s in shape_ids.split(",") if s.strip()]
+    if not ids:
+        return ToolResult.fail("请提供至少一个形状 ID")
+    if count < 1:
+        return ToolResult.fail("count 必须大于等于 1")
+
+    if len(ids) == 1:
+        sid = ids[0]
+        if count == 1:
+            new_name = name_pattern if (name_pattern and "{name}" not in name_pattern and "{n}" not in name_pattern) else ""
+            return duplicate_shape(shape_id=sid, offset_x=offset_x, offset_y=offset_y, new_name=new_name)
+        return duplicate_shape_batch(shape_id=sid, count=count, offset_x=offset_x, offset_y=offset_y, name_pattern=name_pattern)
+
+    conn = get_connection()
+    if not conn.status.connected:
+        return ToolResult.fail("CorelDRAW 未连接")
+
+    def _duplicate():
+        shapes = []
+        for sid in ids:
+            shape = _find_shape(sid)
+            if shape is None:
+                raise ValueError(f"未找到形状: {sid}")
+            shapes.append(shape)
+        shape_range = _create_shape_range(shapes)
+        created = []
+        for i in range(1, count + 1):
+            new_range = shape_range.Duplicate(offset_x * i, offset_y * i)
+            for s in new_range:
+                created.append({"shape_id": _static_id(s), **_shape_info(s)})
+        return {"source_ids": ids, "count": len(created), "created": created}
+
+    result = conn.safe_call(_duplicate)
+    if result["success"]:
+        r = result["result"]
+        return ToolResult.ok(f"已整体复制 {r['count']} 个形状", **r)
+    return ToolResult.fail(result.get("error", "整体复制失败"))
+
+
+def set_shape_locked(shape_id: str, locked: bool) -> ToolResult:
+    """锁定或解锁形状，锁定后该形状在 CorelDRAW 界面中不可选中/编辑（不影响脚本操作）。"""
+    conn = get_connection()
+    if not conn.status.connected:
+        return ToolResult.fail("CorelDRAW 未连接")
+
+    def _set():
+        shape = _find_shape(shape_id)
+        if shape is None:
+            raise ValueError(f"未找到形状: {shape_id}")
+        shape.Locked = locked
+        return {"shape_id": shape_id, "locked": locked}
+
+    result = conn.safe_call(_set)
+    if result["success"]:
+        status = "已锁定" if locked else "已解锁"
+        return ToolResult.ok(f"形状{status}: {shape_id}", **result["result"])
+    return ToolResult.fail(result.get("error", "设置锁定状态失败"))
+
+
+def flip_shape(shape_id: str, direction: str) -> ToolResult:
+    """水平或垂直翻转（镜像）形状，围绕形状自身中心。direction: horizontal/vertical。"""
+    conn = get_connection()
+    if not conn.status.connected:
+        return ToolResult.fail("CorelDRAW 未连接")
+
+    direction = direction.lower()
+    if direction not in _FLIP_DIRECTIONS:
+        return ToolResult.fail(f"不支持的翻转方向: {direction}，可选: horizontal/vertical")
+
+    def _flip():
+        shape = _find_shape(shape_id)
+        if shape is None:
+            raise ValueError(f"未找到形状: {shape_id}")
+        shape.Flip(_FLIP_DIRECTIONS[direction])
+        return {"shape_id": shape_id, "direction": direction}
+
+    result = conn.safe_call(_flip)
+    if result["success"]:
+        label = "水平" if direction == "horizontal" else "垂直"
+        return ToolResult.ok(f"形状已{label}翻转: {shape_id}", **result["result"])
+    return ToolResult.fail(result.get("error", "翻转形状失败"))
+
+
+def import_file(
+    path: str,
+    x: float = 0,
+    y: float = 0,
+    width: float = 0,
+    height: float = 0,
+    file_type: Literal["auto", "svg", "image"] = "auto",
+) -> ToolResult:
+    """统一导入 SVG 矢量或位图文件到当前文档，可指定位置和尺寸。"""
+    ft = file_type.lower()
+    if ft == "auto":
+        ft = "svg" if path.lower().endswith(".svg") else "image"
+    if ft == "svg":
+        return import_svg(path=path, x=x, y=y)
+    if ft == "image":
+        return import_image(path=path, x=x, y=y, width=width, height=height)
+    return ToolResult.fail(f"不支持的文件类型: {file_type}")
+
+
+def transform_shape(
+    shape_id: str,
+    x: Optional[float] = None,
+    y: Optional[float] = None,
+    width: Optional[float] = None,
+    height: Optional[float] = None,
+    angle: Optional[float] = None,
+    center_x: float = 0,
+    center_y: float = 0,
+    scale_x: Optional[float] = None,
+    scale_y: float = 0,
+    keep_proportion: bool = False,
+    flip: str = "",
+) -> ToolResult:
+    """统一几何变换: 移动(x/y)、改尺寸(width/height)、旋转(angle)、缩放(scale_x/scale_y)、翻转(flip)。"""
+    if all(v is None for v in (x, y, width, height, angle, scale_x)) and not flip:
+        return ToolResult.fail("请至少指定一项变换参数")
+    if scale_x is not None and scale_x <= 0:
+        return ToolResult.fail(f"缩放因子必须大于 0，当前 scale_x={scale_x}")
+    flip_dir = flip.lower() if flip else ""
+    if flip_dir and flip_dir not in _FLIP_DIRECTIONS:
+        return ToolResult.fail(f"不支持的翻转方向: {flip}，可选: horizontal/vertical")
+
+    conn = get_connection()
+    if not conn.status.connected:
+        return ToolResult.fail("CorelDRAW 未连接")
+
+    def _transform():
+        shape = _find_shape(shape_id)
+        if shape is None:
+            raise ValueError(f"未找到形状: {shape_id}")
+        applied = {}
+        if width is not None or height is not None:
+            w = width if width is not None else shape.SizeWidth
+            h = height if height is not None else shape.SizeHeight
+            shape.SetSize(w, h)
+            applied["width"] = w
+            applied["height"] = h
+        if scale_x is not None:
+            sy = scale_x if keep_proportion else (scale_y if scale_y > 0 else scale_x)
+            old_w, old_h = shape.SizeWidth, shape.SizeHeight
+            new_w, new_h = old_w * scale_x, old_h * sy
+            cx, cy = shape.PositionX + old_w / 2, shape.PositionY + old_h / 2
+            shape.SetSize(new_w, new_h)
+            shape.SetPosition(cx - new_w / 2, cy - new_h / 2)
+            applied["scale"] = [scale_x, sy]
+        if x is not None or y is not None:
+            nx = x if x is not None else shape.PositionX
+            ny = y if y is not None else shape.PositionY
+            shape.SetPosition(nx, ny)
+            applied["x"] = nx
+            applied["y"] = ny
+        if angle is not None:
+            if center_x != 0 or center_y != 0:
+                try:
+                    shape.RotationCenterX = center_x
+                    shape.RotationCenterY = center_y
+                except Exception:
+                    pass
+            shape.RotationAngle = angle
+            applied["angle"] = angle
+        if flip_dir:
+            shape.Flip(_FLIP_DIRECTIONS[flip_dir])
+            applied["flip"] = flip_dir
+        return {"shape_id": shape_id, "applied": applied, **_shape_info(shape)}
+
+    result = conn.safe_call(_transform)
+    if result["success"]:
+        return ToolResult.ok(f"形状变换完成: {shape_id}", **result["result"])
+    return ToolResult.fail(result.get("error", "形状变换失败"))
+
+
+def group_operation(
+    action: Literal["group", "ungroup"],
+    shape_ids: str,
+    recursive: bool = False,
+) -> ToolResult:
+    """统一群组操作: group(组合多个逗号分隔ID) / ungroup(取消群组)。"""
+    act = action.lower()
+    if act == "group":
+        return group_shapes(shape_ids=shape_ids)
+    if act == "ungroup":
+        return ungroup_shapes(shape_id=shape_ids.strip(), recursive=recursive)
+    return ToolResult.fail(f"不支持的群组操作: {action}")
+
+
+def find_shapes(
+    name: str = "",
+    by_type: str = "",
+    by_layer: str = "",
+    by_name_pattern: str = "",
+) -> ToolResult:
+    """统一查找形状: 传 name 时按精确名称/ID 查找，否则按类型/图层/名称模式过滤。"""
+    if name and not (by_type or by_layer or by_name_pattern):
+        return find_shape_by_name(name=name)
+    pattern = by_name_pattern or name
+    return select_shapes(by_type=by_type, by_layer=by_layer, by_name_pattern=pattern)

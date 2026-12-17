@@ -18,6 +18,7 @@ class ConnectionConfig:
     app_name: str = os.environ.get("COREL_CORELDRAW_APP_NAME", "CorelDRAW.Application")
     visible: bool = True
     reconnect_on_failure: bool = False
+    auto_launch: bool = os.environ.get("CORELDRAW_AUTO_LAUNCH", "false").lower() in ("1", "true", "yes")
 
 
 @dataclass
@@ -111,17 +112,24 @@ class CorelDrawConnection:
 
     @property
     def status(self) -> ConnectionStatus:
+        if not self._status.connected and not self._status.last_error == "__attaching__":
+            # Lazily attach to an already-running CorelDRAW without launching a new instance.
+            self.connect(launch_if_closed=False)
         return self._status
 
-    def connect(self) -> bool:
+    def connect(self, launch_if_closed: Optional[bool] = None) -> bool:
         if sys.platform != "win32":
             self._status.last_error = "Platform not supported"
             return False
 
+        allow_launch = self.config.auto_launch if launch_if_closed is None else launch_if_closed
+
         def _do_connect():
             try:
                 return win32com.client.GetActiveObject(self.config.app_name)
-            except Exception:
+            except Exception as exc:
+                if not allow_launch:
+                    raise RuntimeError("CorelDRAW is not running (auto-launch disabled)") from exc
                 app = win32com.client.Dispatch(self.config.app_name)
                 app.Visible = self.config.visible
                 return app

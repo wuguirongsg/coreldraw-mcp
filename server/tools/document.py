@@ -1,5 +1,7 @@
 """文档管理工具 — 打开模板、创建/保存/关闭文档、页面管理"""
 
+from typing import Literal
+
 from core.connection import get_connection
 from core.models import ToolResult
 
@@ -231,12 +233,21 @@ def list_all_text_shapes(page_index: int = 0, content_preview_len: int = 40) -> 
         else:
             page = _get_page(doc, page_index)
 
+        def _iter_shapes(col):
+            for s in col:
+                yield s
+                try:
+                    if s.Type == 7:  # cdrGroupShape
+                        yield from _iter_shapes(s.Shapes)
+                except Exception:
+                    pass
+
         items = []
-        for s in page.Shapes:
-            # 判断是否文字形状：Type==3 快速路径，失败则 duck-typing
+        for s in _iter_shapes(page.Shapes):
+            # 判断是否文字形状：Type==6 (cdrTextShape) 快速路径，失败则 duck-typing
             is_text = False
             try:
-                is_text = s.Type == 3
+                is_text = s.Type == 6
             except Exception:
                 pass
             if not is_text:
@@ -270,7 +281,7 @@ def list_all_text_shapes(page_index: int = 0, content_preview_len: int = 40) -> 
             # 区分美术字 / 段落文字 / 已转曲
             try:
                 t = s.Text
-                story = t.Story
+                story = t.Story.Text
                 item["writable"] = True
                 item["content_preview"] = (story[:content_preview_len] + "…"
                                            if len(story) > content_preview_len else story)
@@ -388,3 +399,28 @@ def delete_page(page_index: int) -> ToolResult:
     if result["success"]:
         return ToolResult.ok(f"已删除第 {page_index} 页，剩余 {result['result']['remaining_pages']} 页", **result["result"])
     return ToolResult.fail(result.get("error", "删除页面失败"))
+
+
+def manage_page(
+    action: Literal["add", "switch", "delete", "resize"],
+    page_index: int = 0,
+    width: float = 0,
+    height: float = 0,
+) -> ToolResult:
+    """统一页面管理: add(新增页), switch(切页), delete(删页), resize(设尺寸mm)。"""
+    act = action.lower()
+    if act == "add":
+        return add_page()
+    if act == "switch":
+        if page_index < 1:
+            return ToolResult.fail("switch 操作需要提供 >= 1 的 page_index")
+        return switch_page(page_index=page_index)
+    if act == "delete":
+        if page_index < 1:
+            return ToolResult.fail("delete 操作需要提供 >= 1 的 page_index")
+        return delete_page(page_index=page_index)
+    if act == "resize":
+        if width <= 0 or height <= 0:
+            return ToolResult.fail("resize 操作需要提供 > 0 的 width 和 height")
+        return set_page_size(width=width, height=height)
+    return ToolResult.fail(f"不支持的页面操作: {action}")
