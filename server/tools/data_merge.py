@@ -4,7 +4,9 @@ import os
 import tempfile
 
 from core.connection import get_connection
+from core.constants import CDR_TEXT_SHAPE as _CDR_TEXT_SHAPE
 from core.models import ToolResult
+from core.tx import document_transaction
 
 
 def read_excel_data(path: str, sheet: int = 0, has_header: bool = True) -> ToolResult:
@@ -58,40 +60,93 @@ def read_excel_data(path: str, sheet: int = 0, has_header: bool = True) -> ToolR
 
 
 def merge_record(template_path: str, data: dict, output_path: str) -> ToolResult:
-    """单条数据合并：打开模板，按 data 字典替换占位符，保存到 output_path。data key 对应占位符名称。"""
+    """单条数据合并：打开模板，按 data 字典替换占位符，保存到 output_path。data key 对应占位符名称。
+
+    一个占位符都没替换到 → 返回失败且不写出文件；部分缺失 → incomplete=True + warnings。
+    """
     conn = get_connection()
     if not conn.status.connected:
         return ToolResult.fail("CorelDRAW 未连接")
+
+    if not os.path.isfile(template_path):
+        return ToolResult.fail(f"模板文件不存在: {template_path}")
 
     def _merge():
         doc = conn.app.OpenDocument(template_path)
         page = doc.ActivePage
         replaced = {}
-        for key, value in data.items():
+        warnings = []
+        error = None
+        tx_report = {}
+
+        try:
+            with document_transaction("merge_record", doc=doc) as tx:
+                for key, value in data.items():
+                    matched = False
+                    for s in page.Shapes:
+                        try:
+                            if s.Type == _CDR_TEXT_SHAPE and s.Name == key:
+                                s.Text.Story = str(value)
+                                replaced[key] = str(value)[:30]
+                                matched = True
+                                break
+                        except Exception as exc:
+                            warnings.append(f"写入 {key} 失败: {type(exc).__name__}: {exc}")
+                    if not matched:
+                        warnings.append(f"未找到占位符形状: {key}")
+            tx_report = tx.report()
+            warnings.extend(tx.warnings)
+
+            if replaced:
+                dirpath = os.path.dirname(output_path)
+                if dirpath:
+                    os.makedirs(dirpath, exist_ok=True)
+                doc.SaveAs(output_path)
+            else:
+                # 一处都没替换到：不产出文件，避免给出一个看起来正常的空稿
+                doc.Dirty = False
+            doc.Close()
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
             try:
-                shapes = page.Shapes
-                for s in shapes:
-                    try:
-                        if s.Type == 3 and s.Name == key:  # cdrTextShape
-                            s.Text.Story = str(value)
-                            replaced[key] = str(value)[:30]
-                            break
-                    except Exception:
-                        continue
-            except Exception:
-                pass
-        dirpath = os.path.dirname(output_path)
-        if dirpath:
-            os.makedirs(dirpath, exist_ok=True)
-        doc.SaveAs(output_path)
-        doc.Close()
-        return {"template": template_path, "output": output_path, "replaced": replaced}
+                doc.Dirty = False
+                doc.Close()
+            except Exception as cleanup_exc:
+                warnings.append(f"失败后关闭文档出错: {type(cleanup_exc).__name__}: {cleanup_exc}")
+
+        return {
+            "template": template_path,
+            "output": output_path,
+            "saved": bool(replaced) and error is None,
+            "replaced": replaced,
+            "not_found": [k for k in data if k not in replaced],
+            "warnings": warnings,
+            "transaction": tx_report,
+            "error": error,
+        }
 
     result = conn.safe_call(_merge)
-    if result["success"]:
-        cnt = len(result["result"]["replaced"])
-        return ToolResult.ok(f"合并完成: {cnt} 处替换 → {output_path}", **result["result"])
-    return ToolResult.fail(result.get("error", "数据合并失败"))
+    if not result["success"]:
+        return ToolResult.fail(result.get("error", "数据合并失败"))
+
+    r = result["result"]
+    warnings = r.pop("warnings", [])
+    error = r.pop("error", None)
+    if error:
+        return ToolResult.fail(error, warnings=warnings or None, **r)
+
+    if not r["replaced"]:
+        return ToolResult.fail(
+            f"一个占位符都没有替换成功（模板里找不到这些形状名: {r['not_found']}），未写出文件",
+            warnings=warnings or None,
+            **r,
+        )
+
+    cnt = len(r["replaced"])
+    msg = f"合并完成: {cnt} 处替换 → {output_path}"
+    if r["not_found"]:
+        msg += f"，{len(r['not_found'])} 个占位符未找到: {r['not_found']}"
+    return ToolResult.ok(msg, warnings=warnings or None, incomplete=bool(r["not_found"]), **r)
 
 
 def batch_merge(template_path: str, data_path: str, output_dir: str, naming_pattern: str = "{room}") -> ToolResult:

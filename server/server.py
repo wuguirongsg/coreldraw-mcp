@@ -35,7 +35,7 @@ def setup_logging():
 
 
 def register_tools():
-    from tools import document, shapes, text, colors, layers, export, preflight, data_merge, templates, engineering
+    from tools import document, shapes, text, colors, layers, export, preflight, data_merge, templates, engineering, introspect
 
     mcp.add_tool(document.open_template)
     mcp.add_tool(document.create_document)
@@ -119,6 +119,11 @@ def register_tools():
     mcp.add_tool(data_merge.batch_merge)
     mcp.add_tool(data_merge.generate_barcode)
     mcp.add_tool(data_merge.generate_qrcode)
+
+    # 内省与回滚：让 Agent 能读回现状、能比对改动、能撤销
+    mcp.add_tool(introspect.dump_page)
+    mcp.add_tool(introspect.diff_page)
+    mcp.add_tool(document.undo_last_change)
 
 
 def main():

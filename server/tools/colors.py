@@ -1,9 +1,9 @@
 """颜色与填充工具 — CMYK/RGB/Pantone 填充、描边、颜色检查"""
 
 from core.connection import get_connection
+from core.constants import CDR_TEXT_SHAPE as _CDR_TEXT_SHAPE
 from core.models import ToolResult
 
-_CDR_TEXT_SHAPE = 6
 _FILL_MAP = {"cmyk": 0, "rgb": 1, "pantone": 2}
 
 

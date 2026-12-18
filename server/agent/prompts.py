@@ -45,6 +45,23 @@ SYSTEM_PROMPT = """你是一个自动化设计 Agent，能够通过工具调用�
    i. 导出 DXF：先 assign_to_layer 整理图层，再 export_dxf(路径)
 3. **汇报结果**：成功数、失败数、调整项
 
+## 改动的闭环：先看、再改、再验（重要）
+
+不要盲目改。每次要动手改一份文档，按这个顺序：
+
+1. **dump_page()** — 动手前先读回整页现状（对象清单、图层、文字、bbox、fingerprint）。
+   这一步会自动把当前状态存成基线。
+2. **改** — 用具体工具改。每次改完看返回：
+   - `success: false` → 没改成，看 error，不要当成改好了
+   - `incomplete: true` → 只做了一部分，**必须读 warnings 里的缺项**
+3. **diff_page()** — 改完立刻比对，确认到底改了什么：added / removed / changed（逐字段 old→new）。
+   - 如果 `identical: true` 而你以为改了东西 → 说明改动没生效，别继续往下导出
+4. **断言** — 跑 check_text_overflow / check_rgb_colors 等，再看 export_preview_png 的视觉检查
+5. **改错了就退** — undo_last_change() 撤销最近一步，不要在半改状态上继续叠加
+
+注意：diff_page 读的是最近一次 dump_page 的基线，所以「看完改动之前不要再调 dump_page」，
+否则基线会被覆盖。
+
 ## 命名规范
 
 - 模板中所有占位符统一使用 "placeholder_名称" 格式

@@ -2,10 +2,11 @@
 
 from core.connection import get_connection
 from core.models import ToolResult
-
-_CDR_TEXT_SHAPE = 3
-_CDR_PARAGRAPH_TEXT = 1
-_CDR_MILLIMETER = 3
+from core.constants import (
+    CDR_MILLIMETER as _CDR_MILLIMETER,
+    CDR_TEXT_SHAPE as _CDR_TEXT_SHAPE,
+    PARAGRAPH_TEXT_TYPES as _PARAGRAPH_TEXT_TYPES,
+)
 
 
 def check_dimensions(expected_width: float, expected_height: float, tolerance: float = 0.5) -> ToolResult:
@@ -43,7 +44,11 @@ def check_dimensions(expected_width: float, expected_height: float, tolerance: f
 
 
 def check_text_overflow_all() -> ToolResult:
-    """检查全文档所有文字形状的溢出状态。返回所有溢出的文字列表。"""
+    """检查全文档所有文字形状的溢出状态。返回所有溢出的文字列表。
+
+    读不出溢出状态的文字不再当成「没溢出」：计入 unverifiable，并让
+    passed 变成「仅在可判定的那些上成立」，同时带 warnings / incomplete。
+    """
     conn = get_connection()
     if not conn.status.connected:
         return ToolResult.fail("CorelDRAW 未连接")
@@ -54,50 +59,99 @@ def check_text_overflow_all() -> ToolResult:
             raise RuntimeError("没有打开的文档")
         page = doc.ActivePage
         overflow_items = []
+        unverifiable = []
+        warnings = []
         total_text = 0
-        try:
-            for s in page.Shapes:
-                if s.Type == _CDR_TEXT_SHAPE:
-                    total_text += 1
-                    try:
-                        if s.Text.Type == _CDR_PARAGRAPH_TEXT:
-                            overflowing = False
-                            try:
-                                overflowing = s.Text.Overflows
-                            except Exception:
-                                try:
-                                    overflowing = s.Text.IsOverflowing
-                                except Exception:
-                                    pass
-                            if overflowing:
-                                content = ""
-                                try:
-                                    content = s.Text.Story
-                                except Exception:
-                                    pass
-                                overflow_items.append({
-                                    "name": s.Name,
-                                    "shape_id": str(s.StaticID),
-                                    "content_preview": content[:50] if content else "",
-                                })
-                    except Exception:
-                        continue
-        except Exception:
-            pass
+
+        for s in page.Shapes:
+            try:
+                if s.Type != _CDR_TEXT_SHAPE:
+                    continue
+            except Exception as exc:
+                warnings.append(f"读取形状类型失败: {type(exc).__name__}: {exc}")
+                continue
+
+            total_text += 1
+            name = ""
+            shape_id = ""
+            try:
+                name = s.Name or ""
+                shape_id = str(s.StaticID)
+            except Exception as exc:
+                warnings.append(f"读取形状标识失败: {type(exc).__name__}: {exc}")
+
+            try:
+                if s.Text.Type not in _PARAGRAPH_TEXT_TYPES:
+                    continue  # 美术字不会溢出
+            except Exception as exc:
+                unverifiable.append(
+                    {"name": name, "shape_id": shape_id, "reason": f"读不出文字类型: {exc}"}
+                )
+                continue
+
+            overflowing = None
+            for getter in (lambda: s.Text.Overflows, lambda: s.Text.IsOverflowing):
+                try:
+                    overflowing = bool(getter())
+                    break
+                except Exception:
+                    continue
+
+            if overflowing is None:
+                unverifiable.append(
+                    {"name": name, "shape_id": shape_id, "reason": "读不出溢出状态"}
+                )
+                continue
+
+            if overflowing:
+                content = ""
+                try:
+                    content = str(s.Text.Story.Text)
+                except Exception as exc:
+                    warnings.append(f"{name} 读取溢出文字内容失败: {type(exc).__name__}: {exc}")
+                overflow_items.append({
+                    "name": name,
+                    "shape_id": shape_id,
+                    "content_preview": content[:50],
+                })
+
         return {
             "passed": len(overflow_items) == 0,
             "total_text_shapes": total_text,
             "overflow_count": len(overflow_items),
             "overflow_items": overflow_items,
+            "unverifiable_count": len(unverifiable),
+            "unverifiable": unverifiable,
+            "warnings": warnings,
         }
 
     result = conn.safe_call(_check)
-    if result["success"]:
-        r = result["result"]
-        if r["passed"]:
-            return ToolResult.ok(f"所有 {r['total_text_shapes']} 处文字正常，无溢出", **r)
-        return ToolResult.ok(f"发现 {r['overflow_count']} 处文字溢出", **r)
-    return ToolResult.fail(result.get("error", "文字溢出检查失败"))
+    if not result["success"]:
+        return ToolResult.fail(result.get("error", "文字溢出检查失败"))
+
+    r = result["result"]
+    warnings = r.pop("warnings", [])
+    if r["unverifiable_count"]:
+        warnings = list(warnings) + [
+            f"{r['unverifiable_count']} 个文字形状的溢出状态读不出来，未计入判定"
+        ]
+
+    if r["passed"]:
+        msg = f"已检查 {r['total_text_shapes']} 处文字"
+        if r["unverifiable_count"]:
+            msg += f"，其中 {r['unverifiable_count']} 处无法判定溢出（见 warnings）"
+        else:
+            msg += "，无溢出"
+        return ToolResult.ok(
+            msg, warnings=warnings or None, incomplete=bool(r["unverifiable_count"]), **r
+        )
+
+    return ToolResult.ok(
+        f"发现 {r['overflow_count']} 处文字溢出",
+        warnings=warnings or None,
+        incomplete=bool(r["unverifiable_count"]),
+        **r,
+    )
 
 
 def check_missing_fonts() -> ToolResult:

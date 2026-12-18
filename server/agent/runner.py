@@ -90,9 +90,33 @@ def _register_tools():
     if _TOOL_REGISTRY:
         return
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from tools import document, shapes, text, colors, layers, export, preflight, data_merge
+    from tools import (
+        document,
+        shapes,
+        text,
+        colors,
+        layers,
+        export,
+        preflight,
+        data_merge,
+        templates,
+        engineering,
+        introspect,
+    )
 
-    modules = [document, shapes, text, colors, layers, export, preflight, data_merge]
+    modules = [
+        document,
+        shapes,
+        text,
+        colors,
+        layers,
+        export,
+        preflight,
+        data_merge,
+        templates,
+        engineering,
+        introspect,
+    ]
     _TOOL_REGISTRY = {}
     for mod in modules:
         for name, obj in inspect.getmembers(mod):

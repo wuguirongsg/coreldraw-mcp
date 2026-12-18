@@ -51,14 +51,17 @@
 
 | 模块 | 工具 | 功能 |
 |------|------|------|
-| `document` | 7 个 | 模板打开、新建、保存、关闭、页面管理 |
-| `shapes` | 11 个 | 矩形/椭圆/线段绘制、SVG/图片导入、布尔运算 |
-| `text` | 5 个 | 文字内容替换、样式设置、溢出检测、转曲 |
-| `colors` | 8 个 | CMYK/RGB/Pantone 填色、描边、RGB 合规检测 |
+| `document` | 12 个 | 模板打开、新建、保存、关闭、页面管理、撤销最近改动（undo_last_change） |
+| `introspect` | 2 个 | 整页对象清单（dump_page）、改动比对（diff_page） |
+| `shapes` | 20 个 | 矩形/椭圆/线段绘制、SVG/图片导入、布尔运算 |
+| `text` | 6 个 | 文字内容替换、样式设置、溢出检测、转曲 |
+| `colors` | 9 个 | CMYK/RGB/Pantone 填色、描边、RGB 合规检测 |
 | `layers` | 5 个 | 图层创建、查询、分配、显隐、锁定 |
-| `export` | 7 个 | PDF/DXF/AI/SVG/PNG 导出、视觉预览、批量导出 |
+| `export` | 8 个 | PDF/DXF/AI/SVG/PNG 导出、视觉预览、批量导出 |
 | `preflight` | 4 个 | 尺寸检查、文字溢出、缺字体、颜色报告 |
-| `data_merge` | 3 个 | Excel 数据读取、条形码/二维码生成 |
+| `data_merge` | 5 个 | Excel 数据读取、占位符合并、条形码/二维码生成 |
+| `templates` | 3 个 | 模板复用与占位符填充 |
+| `engineering` | 2 个 | 标题栏填充、工程图框架组装 |
 
 ---
 
