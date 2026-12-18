@@ -1,11 +1,15 @@
-"""文字处理工具 — 替换文字内容、样式设置、溢出检查、创建文本框"""
+﻿"""文字处理工具 — 替换文字内容、样式设置、溢出检查、创建文本框"""
 
 from core.connection import get_connection
 from core.models import ToolResult
+from core.constants import (
+    CDR_MILLIMETER as _CDR_MILLIMETER,
+    CDR_TEXT_SHAPE as _CDR_TEXT_SHAPE,
+    PARAGRAPH_TEXT_TYPES as _PARAGRAPH_TEXT_TYPES,
+)
 
-_CDR_TEXT_SHAPE = 3
+#: 兼容旧引用：段落文字包含 cdrParagraphText(1) 与 cdrFittedParagraphText(3)
 _CDR_PARAGRAPH_TEXT = 1
-_CDR_MILLIMETER = 3
 _ALIGNMENT_MAP = {"left": 0, "center": 3, "right": 1, "none": 0}
 
 
@@ -132,7 +136,7 @@ def set_text_content(shape_id: str, content: str) -> ToolResult:
             raise ValueError(f"未找到文字形状: {shape_id}")
         old_content = _get_text_content(shape.Text)
         _set_text_content(shape.Text, content)
-        text_type = "段落文字" if shape.Text.Type == _CDR_PARAGRAPH_TEXT else "美术字"
+        text_type = "段落文字" if shape.Text.Type in _PARAGRAPH_TEXT_TYPES else "美术字"
         return {"shape_id": shape_id, "old_content": old_content, "new_content": content, "text_type": text_type}
 
     result = conn.safe_call(_set)
@@ -202,7 +206,7 @@ def fit_text_to_frame(shape_id: str) -> ToolResult:
         shape = _find_text_shape(shape_id)
         if shape is None:
             raise ValueError(f"未找到文字形状: {shape_id}")
-        if shape.Text.Type != _CDR_PARAGRAPH_TEXT:
+        if shape.Text.Type not in _PARAGRAPH_TEXT_TYPES:
             raise ValueError(f"只能对段落文字使用自适应，当前类型: {shape.Text.Type}")
         shape.Text.FitTextToFrame = True
         return {"shape_id": shape_id, "fitted": True}
@@ -225,7 +229,7 @@ def check_text_overflow(shape_id: str) -> ToolResult:
             raise ValueError(f"未找到文字形状: {shape_id}")
         text_type = shape.Text.Type
         overflowing = False
-        if text_type == _CDR_PARAGRAPH_TEXT:
+        if text_type in _PARAGRAPH_TEXT_TYPES:
             try:
                 overflowing = shape.Text.Overflows
             except Exception:
@@ -238,7 +242,7 @@ def check_text_overflow(shape_id: str) -> ToolResult:
         return {
             "shape_id": shape_id,
             "overflowing": overflowing,
-            "text_type": "paragraph" if text_type == _CDR_PARAGRAPH_TEXT else "artistic",
+            "text_type": "paragraph" if text_type in _PARAGRAPH_TEXT_TYPES else "artistic",
             "content_length": content_length,
         }
 

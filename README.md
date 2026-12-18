@@ -53,14 +53,17 @@ This project exposes CorelDRAW as an MCP (Model Context Protocol) tool server. A
 
 | Module | Tools | Functionality |
 |--------|-------|---------------|
-| `document` | 7 | Open template, create, save, close, page management |
-| `shapes` | 11 | Rectangle / ellipse / line drawing, SVG / image import, boolean ops |
-| `text` | 5 | Text replacement, style, overflow detection, convert to curves |
-| `colors` | 8 | CMYK / RGB / Pantone fill & stroke, RGB compliance check |
+| `document` | 12 | Open template, create, save, close, page management, undo last change |
+| `introspect` | 2 | Full-page object dump (dump_page), page diff against baseline (diff_page) |
+| `shapes` | 20 | Rectangle / ellipse / line drawing, SVG / image import, boolean ops |
+| `text` | 6 | Text replacement, style, overflow detection, convert to curves |
+| `colors` | 9 | CMYK / RGB / Pantone fill & stroke, RGB compliance check |
 | `layers` | 5 | Create, query, assign, show/hide, lock layers |
-| `export` | 7 | PDF / DXF / AI / SVG / PNG export, visual preview, batch export |
+| `export` | 8 | PDF / DXF / AI / SVG / PNG export, visual preview, batch export |
 | `preflight` | 4 | Size check, text overflow, missing fonts, color report |
-| `data_merge` | 3 | Excel data read, barcode / QR code generation |
+| `data_merge` | 5 | Excel data read, placeholder merge, barcode / QR code generation |
+| `templates` | 3 | Template reuse and placeholder filling |
+| `engineering` | 2 | Title block filling, engineering drawing frame assembly |
 
 ---
 

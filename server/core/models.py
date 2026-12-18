@@ -284,14 +284,43 @@ class ToolResult(BaseModel):
     message: Optional[str] = None
     data: Optional[Dict[str, Any]] = None
     error: Optional[str] = None
+    #: 事情做了但没做全时列出具体哪里没做到（不要让 success=True 掩盖缺项）
+    warnings: Optional[List[str]] = None
+    #: 主目标只部分达成时为 True，必须配合 warnings 一起看
+    incomplete: bool = False
 
     @classmethod
-    def ok(cls, msg: Optional[str] = None, **data) -> "ToolResult":
-        return cls(success=True, message=msg, data=data if data else None)
+    def ok(
+        cls,
+        msg: Optional[str] = None,
+        warnings: Optional[List[str]] = None,
+        incomplete: bool = False,
+        **data,
+    ) -> "ToolResult":
+        return cls(
+            success=True,
+            message=msg,
+            data=data if data else None,
+            warnings=[str(w) for w in warnings] if warnings else None,
+            incomplete=bool(incomplete),
+        )
 
     @classmethod
-    def fail(cls, err: str, msg: Optional[str] = None) -> "ToolResult":
-        return cls(success=False, error=err, message=msg)
+    def fail(
+        cls,
+        err: str,
+        msg: Optional[str] = None,
+        warnings: Optional[List[str]] = None,
+        **data,
+    ) -> "ToolResult":
+        return cls(
+            success=False,
+            error=err,
+            message=msg,
+            data=data if data else None,
+            warnings=[str(w) for w in warnings] if warnings else None,
+            incomplete=True,
+        )
 
 
 # ========== 工具上下文 ==========

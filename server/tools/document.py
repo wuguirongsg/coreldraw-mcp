@@ -1,7 +1,9 @@
 """文档管理工具 — 打开模板、创建/保存/关闭文档、页面管理"""
 
 from core.connection import get_connection
+from core.constants import CDR_TEXT_SHAPE as _CDR_TEXT_SHAPE
 from core.models import ToolResult
+from core.tx import undo_steps
 
 _CDR_MILLIMETER = 3
 _UNIT_MAP = {"mm": _CDR_MILLIMETER, "cm": 4, "inch": 1, "pt": 14, "px": 5}
@@ -175,7 +177,7 @@ def get_document_info() -> ToolResult:
             shapes = page.Shapes
             shapes_count = shapes.Count
             for s in shapes:
-                if s.Type == 3:  # cdrTextShape
+                if s.Type == _CDR_TEXT_SHAPE:
                     text_shapes += 1
         except Exception:
             pass
@@ -233,10 +235,10 @@ def list_all_text_shapes(page_index: int = 0, content_preview_len: int = 40) -> 
 
         items = []
         for s in page.Shapes:
-            # 判断是否文字形状：Type==3 快速路径，失败则 duck-typing
+            # 判断是否文字形状：cdrTextShape 快速路径，失败则 duck-typing
             is_text = False
             try:
-                is_text = s.Type == 3
+                is_text = s.Type == _CDR_TEXT_SHAPE
             except Exception:
                 pass
             if not is_text:
@@ -388,3 +390,44 @@ def delete_page(page_index: int) -> ToolResult:
     if result["success"]:
         return ToolResult.ok(f"已删除第 {page_index} 页，剩余 {result['result']['remaining_pages']} 页", **result["result"])
     return ToolResult.fail(result.get("error", "删除页面失败"))
+
+
+
+def undo_last_change(steps: int = 1) -> ToolResult:
+    """撤销最近一次（或 N 次）写入操作。
+
+    每次调用算一次撤销步数：组合型工具（populate_title_block、
+    assemble_engineering_drawing、merge_record）内部的全部写入会合成一步，
+    所以一次步骤就能把整批改动退掉。
+    """
+    conn = get_connection()
+    if not conn.status.connected:
+        return ToolResult.fail("CorelDRAW 未连接")
+
+    def _undo():
+        doc = conn.app.ActiveDocument
+        if not doc:
+            raise RuntimeError("没有打开的文档")
+        return undo_steps(doc, steps)
+
+    result = conn.safe_call(_undo)
+    if not result["success"]:
+        return ToolResult.fail(result.get("error", "撤销失败"))
+
+    info = result["result"]
+    if info["undone"] == 0:
+        return ToolResult.fail(
+            "撤销未生效（可能是可撤销记录为空，或文档已关闭保存）",
+            warnings=info["errors"],
+            **info,
+        )
+    incomplete = info["undone"] < info["requested"]
+    message = f"已撤销 {info['undone']} 步" + (
+        f"，另有 {info['requested'] - info['undone']} 步未能撤销" if incomplete else ""
+    )
+    return ToolResult.ok(
+        message,
+        warnings=info["errors"] or None,
+        incomplete=incomplete,
+        **info,
+    )
