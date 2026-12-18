@@ -10,7 +10,15 @@ from core.constants import (
 
 #: 兼容旧引用：段落文字包含 cdrParagraphText(1) 与 cdrFittedParagraphText(3)
 _CDR_PARAGRAPH_TEXT = 1
-_ALIGNMENT_MAP = {"left": 0, "center": 3, "right": 1, "none": 0}
+#: CorelDRAW cdrAlignment 枚举：cdrLeftAlignment=1 / cdrRightAlignment=2 / cdrCenterAlignment=3
+#: （用 EnsureDispatch 读 VGCore 类型库实测得到；0 为该属性未设置时的默认值）
+_ALIGNMENT_MAP = {"left": 1, "center": 3, "right": 2, "none": 0}
+#: 中文字符集（GB2312_CHARSET）与默认中文字体。
+#: CorelDRAW 16.1 实测：新建文字若不传 CharSet+Font，会被锁定成 Hangul 字符集（129）+ Malgun Gothic，
+#: 之后任何 Font 赋值都被静默忽略（不抛异常，回读不变，宽度不变）。必须在创建调用时同时给
+#: CharSet=134 与 Font 才能拿到中文字符集，之后 set_text_style(font=...) 才生效。
+_GB2312_CHARSET = 134
+_DEFAULT_CJK_FONT = "微软雅黑"
 
 
 def _find_text_shape(shape_id: str):
@@ -79,15 +87,42 @@ def _set_text_content(text, content: str) -> None:
 
 
 def _set_text_font(text, font: str) -> None:
+    """设置字体，并回读确认。
+
+    CorelDRAW 对字符集不匹配的字体赋值不抛异常而是静默忽略（16.1 实测：文字字符集被锁成
+    Hangul 129 时，微软雅黑 / SimSun 都写不进去）。不回读的话工具会谎报成功。
+    """
+    try:
+        before = str(text.Story.Font or "")
+    except Exception:
+        before = ""
     for setter in (
         lambda: setattr(text.Story, "Font", font),
         lambda: setattr(text.FontProperties, "Name", font),
     ):
         try:
             setter()
-            return
+            break
         except Exception:
             continue
+    else:
+        raise RuntimeError("当前 CorelDRAW 版本不支持设置字体")
+
+    try:
+        after = str(text.Story.Font or "")
+    except Exception:
+        return  # 读不回来就没法校验，按写入成功处理
+    if before and after == before and font.lower() != before.lower():
+        charset = "?"
+        try:
+            charset = str(text.Story.CharSet)
+        except Exception:
+            pass
+        raise RuntimeError(
+            f"字体设置未生效：要求 '{font}'，回读仍为 '{after}'（charSet={charset}）。"
+            "多为文字创建时未锁定中文字符集（被置为 129 韩文）导致字体赋值被拒绝，"
+            "请删掉该文字框并用 create_text_frame 重建。"
+        )
 
 
 def _set_text_size(text, size: float) -> None:
@@ -112,6 +147,20 @@ def _set_text_bold(text, bold: bool) -> None:
             return
         except Exception:
             continue
+
+
+def _set_text_alignment(text, value: int) -> None:
+    """设置段落对齐。Alignment 属性在 TextRange(Story) 上，Text 对象没有该属性。"""
+    for setter in (
+        lambda: setattr(text.Story, "Alignment", value),
+        lambda: setattr(text, "Alignment", value),
+    ):
+        try:
+            setter()
+            return
+        except Exception:
+            continue
+    raise RuntimeError("当前 CorelDRAW 版本不支持设置文字对齐")
 
 
 def _apply_default_text_style(shape, frame_height: float) -> None:
@@ -180,11 +229,8 @@ def set_text_style(
             except Exception:
                 pass
         if alignment and alignment in _ALIGNMENT_MAP:
-            try:
-                text.Alignment = _ALIGNMENT_MAP[alignment]
-                changes["alignment"] = alignment
-            except Exception:
-                pass
+            _set_text_alignment(text, _ALIGNMENT_MAP[alignment])
+            changes["alignment"] = alignment
         if not changes:
             raise ValueError("未指定任何样式变更")
         return {"shape_id": shape_id, "changes": changes}
@@ -284,7 +330,10 @@ def create_text_frame(x: float, y: float, width: float, height: float, text: str
         layer = doc.ActivePage.ActiveLayer
         left, top = x, y
         right, bottom = x + width, y + height
-        shape = layer.CreateParagraphText(left, top, right, bottom, text)
+        shape = layer.CreateParagraphText(
+            left, top, right, bottom, text,
+            CharSet=_GB2312_CHARSET, Font=_DEFAULT_CJK_FONT,
+        )
         _apply_default_text_style(shape, height)
         shape.Name = f"text_{shape.StaticID}"
         return {
