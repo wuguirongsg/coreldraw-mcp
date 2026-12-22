@@ -117,6 +117,10 @@ class CorelDrawConnection:
         if sys.platform != "win32":
             self._status.last_error = "Platform not supported"
             return False
+        # MCP stdio 客户端的默认环境白名单不含 WINDIR；缺失时 CorelDRAW X6 的 COM
+        # 新启动会在 CorelDrw.dll 访问违例崩溃（0xc0000005 @ 0x29e505）。用 SYSTEMROOT 兜底。
+        if "WINDIR" not in os.environ:
+            os.environ["WINDIR"] = os.environ.get("SYSTEMROOT") or r"C:\Windows"
 
         def _do_connect():
             try:
