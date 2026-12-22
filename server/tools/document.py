@@ -76,7 +76,10 @@ def save_document(path: str = "") -> ToolResult:
         if not doc:
             raise RuntimeError("没有打开的文档")
         if path:
-            doc.SaveAs(path)
+            # CorelDRAW 类型库签名为 SaveAs(FileName, Options=0)。pywin32 gen_py 的
+            # 默认 int 0 会被尝试转成 COM 对象而抛 "The Python instance can not be
+            # converted to a COM object"；显式传 None 才会走默认选项并成功保存。
+            doc.SaveAs(path, None)
             saved_path = path
         else:
             doc.Save()
