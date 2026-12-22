@@ -72,7 +72,17 @@ def _get_text_content(text) -> str:
     return ""
 
 
+def _normalize_multiline(text: str) -> str:
+    """统一换行为 CorelDRAW 段落分隔符 CR。
+
+    CorelDRAW 16.1 实测：给 CreateParagraphText / 文字 Contents 传 "\\n" 换行会被吞掉，
+    "FIRE ALARM\\nCLOSET" 读回 "FIRE ALARMCLOSET" 挤成一行；段落分隔要用 "\\r"。
+    """
+    return text.replace("\r\n", "\r").replace("\n", "\r")
+
+
 def _set_text_content(text, content: str) -> None:
+    content = _normalize_multiline(content)
     for setter in (
         lambda: setattr(text, "Contents", content),
         lambda: text.SetContents(2, content),
@@ -331,7 +341,7 @@ def create_text_frame(x: float, y: float, width: float, height: float, text: str
         left, top = x, y
         right, bottom = x + width, y + height
         shape = layer.CreateParagraphText(
-            left, top, right, bottom, text,
+            left, top, right, bottom, _normalize_multiline(text),
             CharSet=_GB2312_CHARSET, Font=_DEFAULT_CJK_FONT,
         )
         _apply_default_text_style(shape, height)
