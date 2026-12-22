@@ -80,8 +80,8 @@ This project exposes CorelDRAW as an MCP (Model Context Protocol) tool server. A
 
 ```bash
 # 1. Clone the repo
-git clone <repo-url>
-cd coreldraw-signage-mcp
+git clone https://github.com/wuguirongsg/coreldraw-mcp.git
+cd coreldraw-mcp
 
 # 2. Create virtual environment
 python -m venv .venv
@@ -162,7 +162,7 @@ background CMYK(0,0,0,80), export print-ready PDF and laser-cut DXF
 ## Directory structure
 
 ```
-coreldraw-signage-mcp/
+coreldraw-mcp/
 ├── server/
 │   ├── server.py          # MCP Server entry point
 │   ├── app.py             # Streamlit Web UI

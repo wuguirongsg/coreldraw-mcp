@@ -78,8 +78,8 @@
 
 ```bash
 # 1. 克隆项目
-git clone <repo-url>
-cd CorelDRAW-mcp
+git clone https://github.com/wuguirongsg/coreldraw-mcp.git
+cd coreldraw-mcp
 
 # 2. 创建虚拟环境
 python -m venv .venv
@@ -160,7 +160,7 @@ MCP_TRANSPORT=stdio python server.py
 ## 目录结构
 
 ```
-sign-CorelDRAW-mcp-opencode/
+coreldraw-mcp/
 ├── server/
 │   ├── server.py          # MCP Server 入口
 │   ├── app.py             # Streamlit Web UI

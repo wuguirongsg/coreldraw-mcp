@@ -15,8 +15,8 @@
 ## 快速开始
 
 ```bash
-git clone https://github.com/<your-fork>/coreldraw-signage-mcp
-cd coreldraw-signage-mcp
+git clone https://github.com/<your-fork>/coreldraw-mcp
+cd coreldraw-mcp
 
 python -m venv .venv
 .venv\Scripts\activate

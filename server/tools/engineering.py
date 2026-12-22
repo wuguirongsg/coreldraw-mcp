@@ -10,6 +10,7 @@ import os
 
 from core.connection import get_connection
 from core.constants import CDR_TEXT_SHAPE as _CDR_TEXT_SHAPE
+from core.importing import import_into_document
 from core.models import ToolResult
 from core.tx import document_transaction
 
@@ -119,7 +120,7 @@ def populate_title_block(
                 dirpath = os.path.dirname(save_path)
                 if dirpath:
                     os.makedirs(dirpath, exist_ok=True)
-                doc.SaveAs(save_path)
+                doc.SaveAs(save_path, None)
             else:
                 # 一个字段都没换上：绝不覆盖原文件
                 doc.Dirty = False
@@ -221,7 +222,7 @@ def assemble_engineering_drawing(
                     replaced_fields, skipped = _fill_fields(doc, field_map, warnings)
 
                 before_shapes = int(page.Shapes.Count)
-                imported = doc.Import(design_path)
+                imported = import_into_document(doc, design_path)
                 after_shapes = int(page.Shapes.Count)
                 import_verified = (after_shapes > before_shapes) or (imported is not None)
             tx_report = tx.report()
@@ -238,7 +239,7 @@ def assemble_engineering_drawing(
                 dirpath = os.path.dirname(output_path)
                 if dirpath:
                     os.makedirs(dirpath, exist_ok=True)
-                doc.SaveAs(output_path)
+                doc.SaveAs(output_path, None)
                 doc.Close()
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
