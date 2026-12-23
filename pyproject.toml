@@ -1,6 +1,6 @@
 [project]
 name = "coreldraw-signage-mcp"
-version = "0.2.0"
+version = "0.2.1"
 description = "AI Agent + MCP Server + CorelDRAW COM API for automated signage design"
 readme = "README.md"
 license = { file = "LICENSE" }
