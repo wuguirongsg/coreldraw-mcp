@@ -61,10 +61,13 @@ class _COMThread(threading.Thread):
         self._queue: "queue.Queue[Optional[_COMTask]]" = queue.Queue()
         self._ready = threading.Event()
         self._running = True
+        # 正在跑任务的（也就是拥有 COM STA 的）线程 id，用于识别嵌套调用
+        self._worker_ident: Optional[int] = None
 
     def run(self) -> None:
         if sys.platform == "win32":
             pythoncom.CoInitialize()
+        self._worker_ident = threading.get_ident()
         self._ready.set()
         try:
             while True:
@@ -85,6 +88,11 @@ class _COMThread(threading.Thread):
                     pass
 
     def call(self, func: Callable, *args, timeout: float = 60.0, **kwargs) -> Any:
+        # 已经在 COM STA 线程里（例如 batch_apply 在事务内调用其它工具函数）：
+        # 直接执行。否则会往自己的队列投任务再等结果，必然自锁到 timeout。
+        if self._worker_ident is not None and threading.get_ident() == self._worker_ident:
+            # 嵌套调用沿用外层超时（外层超时由调用方给，见 safe_call 的 _timeout）
+            return func(*args, **kwargs)
         if not self._running:
             raise RuntimeError("COM thread has been shut down")
         task = _COMTask(func, args, kwargs)
@@ -165,11 +173,11 @@ class CorelDrawConnection:
         except Exception:
             return False
 
-    def safe_call(self, func, *args, **kwargs):
+    def safe_call(self, func, *args, _timeout: float = 60.0, **kwargs):
         last_error = None
         for attempt in range(self.config.max_retries):
             try:
-                result = self._com_thread.call(func, *args, timeout=60.0, **kwargs)
+                result = self._com_thread.call(func, *args, timeout=_timeout, **kwargs)
                 return {"success": True, "result": result}
             except Exception as e:
                 last_error = str(e)

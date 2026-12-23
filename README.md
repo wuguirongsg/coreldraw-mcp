@@ -64,6 +64,7 @@ This project exposes CorelDRAW as an MCP (Model Context Protocol) tool server. A
 | `data_merge` | 5 | Excel data read, placeholder merge, barcode / QR code generation |
 | `templates` | 3 | Template reuse and placeholder filling |
 | `engineering` | 2 | Title block filling, engineering drawing frame assembly |
+| `batch` | 1 | Declarative batch primitive (`batch_apply`): whitelisted write ops executed in one transaction, `$i.shape_id` result references, rollback on failure |
 
 ---
 

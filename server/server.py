@@ -38,7 +38,20 @@ def setup_logging():
 def register_tools():
     # 用 mcp.tool(fn) 注册：fastmcp 2.x 后期版本里 add_tool() 只接受 Tool 实例，
     # 传裸函数会报 'function' object has no attribute 'key'；mcp.tool(fn) 在各 2.x 版本都可用。
-    from tools import document, shapes, text, colors, layers, export, preflight, data_merge, templates, engineering, introspect
+    from tools import (
+        document,
+        shapes,
+        text,
+        colors,
+        layers,
+        export,
+        preflight,
+        data_merge,
+        templates,
+        engineering,
+        introspect,
+        batch,
+    )
 
     mcp.tool(document.open_template)
     mcp.tool(document.create_document)
@@ -126,6 +139,9 @@ def register_tools():
     # 内省与回滚：让 Agent 能读回现状、能比对改动、能撤销
     mcp.tool(introspect.dump_page)
     mcp.tool(introspect.diff_page)
+
+    # ---- batch ----
+    mcp.tool(batch.batch_apply)
     mcp.tool(document.undo_last_change)
 
 
